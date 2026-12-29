@@ -16,5 +16,17 @@
             <groupId>io.github.xiaoyi0424.hyperflow</groupId>
             <artifactId>framework-spi</artifactId>
         </dependency>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>framework-metadata</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>framework-action</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>framework-stability</artifactId>
+        </dependency>
     </dependencies>
 </project>

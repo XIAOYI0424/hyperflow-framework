@@ -20,5 +20,9 @@
             <groupId>io.github.xiaoyi0424.hyperflow</groupId>
             <artifactId>framework-stability</artifactId>
         </dependency>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>framework-metadata</artifactId>
+        </dependency>
     </dependencies>
 </project>

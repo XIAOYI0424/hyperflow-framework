@@ -19,3 +19,11 @@ jobs:
           cache: maven
       - name: Compile, unit test & ArchUnit governance
         run: mvn -B verify
+      - name: Dependency license guard
+        run: |
+          mvn -B dependency:tree -DoutputFile=/tmp/deps.txt
+          if grep -Ei 'agpl|bsl|sustainable-use' /tmp/deps.txt; then
+            echo "Forbidden license detected in dependency tree" >&2
+            exit 1
+          fi
+          echo "License guard passed"

@@ -1,0 +1,126 @@
+package io.github.xiaoyi0424.hyperflow.action.crud;
+
+import io.github.xiaoyi0424.hyperflow.domain.context.BizContext;
+import io.github.xiaoyi0424.hyperflow.metadata.compile.ExecutionPlan;
+import io.github.xiaoyi0424.hyperflow.metadata.model.FieldDef;
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
+import io.github.xiaoyi0424.hyperflow.spi.permission.PermissionProvider;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * 通用 CRUD 引擎：基于 ExecutionPlan 自动完成字段校验、数据权限注入、
+ * 列级权限过滤与存储读写。业务开发者不接触此类，也不写权限 SQL。
+ *
+ * <p>数据权限由 PermissionProvider 统一注入（如 tenant / self / all），
+ * 在运行时对所有查询强制生效，杜绝漏查。
+ */
+public final class CrudEngine {
+    private final RecordStorePort store;
+    private final PermissionProvider permissionProvider;
+
+    public CrudEngine(RecordStorePort store, PermissionProvider permissionProvider) {
+        this.store = Objects.requireNonNull(store, "store");
+        this.permissionProvider = Objects.requireNonNull(permissionProvider, "permissionProvider");
+    }
+
+    public Map<String, Object> create(ExecutionPlan plan, Map<String, Object> payload, BizContext ctx) {
+        Map<String, Object> record = new LinkedHashMap<>(payload);
+        if (plan.tenantScoped()) {
+            record.put("tenant_id", ctx.tenantId());
+        }
+        validate(plan, record);
+        Object id = record.get(plan.primaryKey());
+        if (id == null) {
+            throw new IllegalArgumentException("Missing primary key: " + plan.primaryKey());
+        }
+        store.insert(plan.tableName(), String.valueOf(id), record);
+        return project(plan, record, ctx);
+    }
+
+    public Optional<Map<String, Object>> findById(ExecutionPlan plan, Object id, BizContext ctx) {
+        return store.findById(plan.tableName(), String.valueOf(id))
+                .filter(rec -> allowed(plan, rec, ctx))
+                .map(rec -> project(plan, rec, ctx));
+    }
+
+    public List<Map<String, Object>> list(ExecutionPlan plan, BizContext ctx) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> rec : store.findAll(plan.tableName())) {
+            if (allowed(plan, rec, ctx)) {
+                result.add(project(plan, rec, ctx));
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    public void delete(ExecutionPlan plan, Object id, BizContext ctx) {
+        findById(plan, id, ctx).orElseThrow(() -> new IllegalArgumentException("Not found or forbidden: " + id));
+        store.delete(plan.tableName(), String.valueOf(id));
+    }
+
+    /** 字段级校验：必填、类型、未知字段。 */
+    private void validate(ExecutionPlan plan, Map<String, Object> payload) {
+        for (FieldDef field : plan.fields().values()) {
+            Object v = payload.get(field.name());
+            if (v == null && !field.nullable() && !field.primaryKey()) {
+                throw new IllegalArgumentException("Missing required field: " + field.name());
+            }
+            if (v != null && !matchesType(field, v)) {
+                throw new IllegalArgumentException("Type mismatch for field: " + field.name());
+            }
+        }
+        for (String key : payload.keySet()) {
+            if (!plan.fields().containsKey(key)) {
+                throw new IllegalArgumentException("Unknown field: " + key);
+            }
+        }
+    }
+
+    private boolean matchesType(FieldDef field, Object value) {
+        return switch (field.type()) {
+            case LONG -> value instanceof Long || value instanceof Integer;
+            case STRING -> value instanceof String;
+            case DECIMAL -> value instanceof Number;
+            case BOOLEAN -> value instanceof Boolean;
+            case DATETIME -> value instanceof String || value instanceof Long;
+        };
+    }
+
+    private boolean allowed(ExecutionPlan plan, Map<String, Object> record, BizContext ctx) {
+        if (plan.tenantScoped() && !Objects.equals(record.get("tenant_id"), ctx.tenantId())) {
+            return false;
+        }
+        String expr = permissionProvider.dataPermissionExpression(plan.modelName(), ctx);
+        if (expr == null || expr.isBlank() || "all".equalsIgnoreCase(expr)) {
+            return true;
+        }
+        String permField = plan.dataPermField();
+        if (permField == null) {
+            return false; // fail-closed
+        }
+        return switch (expr.toLowerCase()) {
+            case "self" -> Objects.equals(String.valueOf(record.get(permField)), ctx.userId());
+            case "tenant" -> Objects.equals(String.valueOf(record.get(permField)), ctx.tenantId());
+            default -> false; // 未知策略 fail-closed
+        };
+    }
+
+    /** 列级权限：敏感字段按权限投影过滤。 */
+    private Map<String, Object> project(ExecutionPlan plan, Map<String, Object> record, BizContext ctx) {
+        boolean includeSensitive = "all".equalsIgnoreCase(
+                permissionProvider.dataPermissionExpression(plan.modelName() + ".columns", ctx));
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (String field : plan.visibleFields(includeSensitive)) {
+            if (record.containsKey(field)) {
+                out.put(field, record.get(field));
+            }
+        }
+        return Map.copyOf(out);
+    }
+}

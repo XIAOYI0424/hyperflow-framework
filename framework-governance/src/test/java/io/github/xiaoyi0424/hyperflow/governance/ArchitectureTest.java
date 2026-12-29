@@ -88,16 +88,18 @@ class ArchitectureTest {
                 .layer("Domain").definedBy(ROOT + ".domain..")
                 .layer("SPI").definedBy(ROOT + ".spi..")
                 .layer("Stability").definedBy(ROOT + ".stability..")
-                .optionalLayer("Metadata").definedBy(ROOT + ".metadata..")
+                .layer("Metadata").definedBy(ROOT + ".metadata..")
                 .layer("Action").definedBy(ROOT + ".action..")
-                .optionalLayer("Adapters").definedBy(ROOT + ".adapters..")
-                .optionalLayer("Plugins").definedBy(ROOT + ".plugins..")
+                .layer("Adapters").definedBy(ROOT + ".adapters..")
+                .layer("Plugins").definedBy(ROOT + ".plugins..")
                 .layer("Sample").definedBy(ROOT + ".sample..")
                 .whereLayer("Domain").mayNotAccessAnyLayer()
                 .whereLayer("SPI").mayOnlyAccessLayers("Domain")
                 .whereLayer("Stability").mayOnlyAccessLayers("SPI", "Domain")
                 .whereLayer("Metadata").mayOnlyAccessLayers("SPI", "Domain")
                 .whereLayer("Action").mayOnlyAccessLayers("SPI", "Domain", "Stability", "Metadata")
+                .whereLayer("Adapters").mayOnlyAccessLayers("SPI", "Domain", "Stability", "Metadata", "Action")
+                .whereLayer("Plugins").mayOnlyAccessLayers("SPI", "Domain", "Metadata")
                 .whereLayer("Sample").mayOnlyAccessLayers("SPI", "Domain")
                 .check(productionClasses());
     }
@@ -119,6 +121,9 @@ class ArchitectureTest {
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".spi.")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".stability.")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".action.")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".metadata.")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".sample.")));
     }
 }

@@ -1,0 +1,36 @@
+package io.github.xiaoyi0424.hyperflow.metadata.model;
+
+import java.util.List;
+
+/**
+ * 业务模型声明：业务开发者只需声明此对象，框架据此自动产出 DDL、CRUD、
+ * 参数校验、缓存策略与数据权限注入。
+ *
+ * @param name          模型名（如 Order → 表 t_order）
+ * @param version       模型版本号
+ * @param tenantScoped  是否多租户隔离
+ * @param dataPermField 行级数据权限绑定字段（如 owner_user_id，取值 self/tenant/all）
+ * @param cacheTtlSec   缓存 TTL（秒），0 表示不缓存
+ * @param fields        字段列表
+ */
+public record ModelDef(
+        String name,
+        int version,
+        boolean tenantScoped,
+        String dataPermField,
+        long cacheTtlSec,
+        List<FieldDef> fields) {
+
+    public ModelDef {
+        if (name == null || !name.matches("[A-Z][A-Za-z0-9]*")) {
+            throw new IllegalArgumentException("Invalid model name: " + name);
+        }
+        if (version < 1) {
+            throw new IllegalArgumentException("version must be >= 1");
+        }
+        if (cacheTtlSec < 0) {
+            throw new IllegalArgumentException("cacheTtlSec must be >= 0");
+        }
+        fields = fields == null ? List.of() : List.copyOf(fields);
+    }
+}
