@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+        <artifactId>hyperflow-framework</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>framework-governance</artifactId>
+    <name>HyperFlow :: Governance (ArchUnit)</name>
+    <description>架构治理：以 ArchUnit 在 CI 强制依赖铁律</description>
+    <dependencies>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>framework-domain</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>framework-spi</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>framework-stability</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>framework-metadata</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>framework-action</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>framework-adapters</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>framework-plugins</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>app-sample</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

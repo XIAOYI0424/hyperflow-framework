@@ -1,0 +1,49 @@
+# HyperFlow Framework
+
+通用高并发业务快速开发开源框架：**业务开发者只写纯业务逻辑，其余底座能力由框架完成**，并把稳定性作为第一优先级。
+
+- 定位与设计：[`逻辑文档/20261229_通用高并发业务快速开发开源框架方案.md`](逻辑文档/20261229_通用高并发业务快速开发开源框架方案.md)
+- 解耦与稳定性优先设计：[`逻辑文档/20261229_解耦与稳定性优先架构设计.md`](逻辑文档/20261229_解耦与稳定性优先架构设计.md)
+- 分阶段实现清单：[`逻辑文档/20261229_分阶段实现清单.md`](逻辑文档/20261229_分阶段实现清单.md)
+- SLO 与稳定性基线：[`docs/SLO.md`](docs/SLO.md)
+
+## 核心设计
+
+1. **纯业务内核**：业务层只实现 `BusinessHandler<C, R>`，零框架注解、零基础设施依赖，可脱离容器单测。
+2. **外置稳定性管道**：超时、舱壁、限流、熔断、幂等、鉴权、事务、审计、Outbox 均为可编排、可开关、可降级的 `StabilityStage`，与业务代码彻底分离。
+3. **依赖单向指向内核**：`framework-domain` 零第三方依赖，由 ArchUnit 在 CI 中强制，违反即构建失败。
+
+## 模块结构
+
+| 模块 | 职责 | 依赖约束 |
+|---|---|---|
+| `framework-domain` | 纯领域模型、命令、上下文、端口接口、统一结果/异常 | 零第三方依赖 |
+| `framework-spi` | `BusinessHandler`、`StabilityStage` 等全部扩展点 | 仅依赖 domain |
+| `framework-stability` | 稳定性管道装配器与 P0~P2 阶段实现 | 依赖 spi/domain |
+| `framework-metadata` | 元数据编译为版本化 `ExecutionPlan` | 依赖 spi |
+| `framework-action` | 业务动作注册与管道装配 | 依赖 spi/stability |
+| `framework-adapters` | Inbound / Outbound 适配器 | 依赖 spi |
+| `framework-plugins` | 可开关内置插件 | 依赖 spi |
+| `app-sample` | 示例业务（订单） | 仅依赖 domain/spi |
+| `framework-governance` | ArchUnit 架构红线校验 | 测试依赖全部模块 |
+
+## 快速开始
+
+```bash
+mvn -B verify
+```
+
+`verify` 会执行编译、单元测试，以及 `framework-governance` 中的 ArchUnit 架构红线校验（Domain 零依赖、依赖方向、模块无环、示例业务不得依赖具体实现）。
+
+## 阶段进度
+
+- [x] **阶段 0 · 工程地基与解耦规约**：多模块骨架、Domain 零依赖、核心 SPI、ArchUnit + CI、SLO 基线、许可证策略
+- [ ] **阶段 1 · MVP**：元数据引擎、自动 CRUD、RBAC/数据权限、代码生成、P0 稳定性（超时/舱壁）
+- [ ] **阶段 2 · 稳定性管道完整化**：限流/熔断/幂等/事务审计、Outbox、缓存解耦、故障注入验收
+- [ ] **阶段 3 · 业务扩展**：工作流、长流程、MQ、领域事件
+- [ ] **阶段 4 · 高并发底座**：网关、分库分表、多租户、K8s/Helm
+- [ ] **阶段 5 · AI / MCP**：AI 与 MCP 一等公民
+
+## 许可证
+
+Apache License 2.0。核心链路依赖仅限 MIT / Apache-2.0，禁止引入 AGPL / BSL / SUL 等有传染性或商用限制的依赖。
