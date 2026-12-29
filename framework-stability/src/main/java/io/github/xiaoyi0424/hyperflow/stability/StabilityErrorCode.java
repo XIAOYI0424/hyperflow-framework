@@ -7,7 +7,8 @@ public enum StabilityErrorCode implements ErrorCode {
     TIMEOUT("STABILITY.TIMEOUT", "request deadline exceeded"),
     BULKHEAD_FULL("STABILITY.BULKHEAD_FULL", "bulkhead capacity exhausted"),
     CIRCUIT_OPEN("STABILITY.CIRCUIT_OPEN", "circuit breaker open"),
-    RATE_LIMITED("STABILITY.RATE_LIMITED", "rate limit exceeded");
+    RATE_LIMITED("STABILITY.RATE_LIMITED", "rate limit exceeded"),
+    KILL_SWITCH("STABILITY.KILL_SWITCH", "action disabled by kill switch");
 
     private final String code;
     private final String message;

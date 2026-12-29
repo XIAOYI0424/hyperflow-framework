@@ -59,6 +59,18 @@ public final class CrudEngine {
         return List.copyOf(result);
     }
 
+    /** 分页查询：先做权限过滤再分页，保证分页边界不泄漏越权数据。 */
+    public PageResult page(ExecutionPlan plan, BizContext ctx, int pageNo, int pageSize) {
+        if (pageNo < 1 || pageSize < 1) {
+            throw new IllegalArgumentException("pageNo and pageSize must be >= 1");
+        }
+        List<Map<String, Object>> all = list(plan, ctx);
+        int total = all.size();
+        int from = Math.min((pageNo - 1) * pageSize, total);
+        int to = Math.min(from + pageSize, total);
+        return new PageResult(all.subList(from, to), total, pageNo, pageSize);
+    }
+
     public void delete(ExecutionPlan plan, Object id, BizContext ctx) {
         findById(plan, id, ctx).orElseThrow(() -> new IllegalArgumentException("Not found or forbidden: " + id));
         store.delete(plan.tableName(), String.valueOf(id));
