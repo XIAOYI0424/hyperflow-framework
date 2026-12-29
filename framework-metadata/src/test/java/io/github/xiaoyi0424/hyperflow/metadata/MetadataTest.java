@@ -54,6 +54,25 @@ class MetadataTest {
     }
 
     @Test
+    void validatorRejectsDuplicateFieldsAndMissingDataPermField() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new ModelCompiler().compile(new ModelDef("Dup", 1, false, null, 0,
+                        List.of(FieldDef.pk("id", FieldType.LONG), FieldDef.of("id", FieldType.STRING)))));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ModelCompiler().compile(new ModelDef("BadPerm", 1, false, "missing_col", 0,
+                        List.of(FieldDef.pk("id", FieldType.LONG)))));
+        assertThrows(IllegalArgumentException.class, () -> new ModelDef("bad", 1, false, null, 0, List.of()));
+    }
+
+    @Test
+    void storeIgnoresOlderVersion() {
+        ExecutionPlanStore store = new InMemoryExecutionPlanStore();
+        store.put(new ModelCompiler().compile(orderModel(5)));
+        store.refresh("Order", name -> new ModelCompiler().compile(orderModel(2)));
+        assertEquals(5, store.latest("Order").orElseThrow().version(), "拒绝旧版本覆盖");
+    }
+
+    @Test
     void storeIsFailStaticWhenRemoteFails() {
         ExecutionPlanStore store = new InMemoryExecutionPlanStore();
         ExecutionPlan v1 = new ModelCompiler().compile(orderModel(1));

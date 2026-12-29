@@ -120,4 +120,65 @@ class Stage1IntegrationTest {
         assertEquals("3.0.3", doc.get("openapi"));
         assertTrue(((Map<?, ?>) doc.get("paths")).containsKey("/api/t_order"));
     }
+
+    @Test
+    void crudFailsClosedOnUnknownPermissionAndRejectsTypeMismatch() {
+        ExecutionPlan plan = plan();
+        CrudEngine engine = new CrudEngine(new InMemoryRecordStore(), new AttributePermissionProvider());
+        BizContext creator = new BizContext("t1", "alice", "", "r1",
+                Map.of("hf.dataPerm", "self", "hf.columnPerm", "all"));
+        engine.create(plan, Map.of("id", 1L, "owner_user_id", "alice", "amount", 10), creator);
+
+        BizContext unknownPerm = new BizContext("t1", "alice", "", "r2",
+                Map.of("hf.dataPerm", "bogus", "hf.columnPerm", "all"));
+        assertTrue(engine.list(plan, unknownPerm).isEmpty(), "未知数据权限策略应 fail-closed");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> engine.create(plan, Map.of("id", 2L, "owner_user_id", "alice", "amount", "not-a-number"), creator),
+                "类型不匹配应拦截");
+        assertThrows(IllegalArgumentException.class,
+                () -> engine.create(plan, Map.of("id", 3L, "owner_user_id", "alice", "amount", 10, "ghost", 1), creator),
+                "未知字段应拦截");
+    }
+
+    @Test
+    void httpDeleteAndErrorMapping() throws Exception {
+        ExecutionPlan plan = plan();
+        CrudEngine engine = new CrudEngine(new InMemoryRecordStore(), new AttributePermissionProvider());
+        CrudHttpAdapter adapter = new CrudHttpAdapter(new InMemoryExecutionPlanStore(), engine, List.of());
+        adapter.register(plan);
+        HttpServer server = adapter.start(0);
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            HttpClient client = HttpClient.newHttpClient();
+            String auth = "t1";
+
+            HttpResponse<String> bad = client.send(HttpRequest.newBuilder(URI.create(base + "/api/t_order/999"))
+                    .header("X-Tenant-Id", auth).header("X-User-Id", "alice")
+                    .header("X-Data-Perm", "self").header("X-Column-Perm", "all")
+                    .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(400, bad.statusCode(), "不存在资源返回 400");
+
+            HttpResponse<String> created = client.send(HttpRequest.newBuilder(URI.create(base + "/api/t_order"))
+                    .header("X-Tenant-Id", auth).header("X-User-Id", "alice")
+                    .header("X-Data-Perm", "self").header("X-Column-Perm", "all")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"id\":55,\"owner_user_id\":\"alice\",\"amount\":1}"))
+                    .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(201, created.statusCode());
+
+            HttpResponse<String> deleted = client.send(HttpRequest.newBuilder(URI.create(base + "/api/t_order/55"))
+                    .header("X-Tenant-Id", auth).header("X-User-Id", "alice")
+                    .header("X-Data-Perm", "self").header("X-Column-Perm", "all")
+                    .DELETE().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(204, deleted.statusCode());
+
+            HttpResponse<String> after = client.send(HttpRequest.newBuilder(URI.create(base + "/api/t_order/55"))
+                    .header("X-Tenant-Id", auth).header("X-User-Id", "alice")
+                    .header("X-Data-Perm", "self").header("X-Column-Perm", "all")
+                    .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(400, after.statusCode(), "删除后应不可见");
+        } finally {
+            server.stop(0);
+        }
+    }
 }
