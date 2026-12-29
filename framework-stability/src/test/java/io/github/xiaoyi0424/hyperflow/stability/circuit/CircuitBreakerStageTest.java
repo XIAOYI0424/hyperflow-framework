@@ -31,6 +31,28 @@ class CircuitBreakerStageTest {
         assertEquals(State.CLOSED, stage.state());
     }
 
+    @Test
+    void halfOpenProbeSuccessClosesCircuit() throws Exception {
+        CircuitBreakerStage stage = new CircuitBreakerStage(1, 30, e -> "fallback", 1);
+        BizContext ctx = BizContext.anonymous();
+        assertEquals("fallback", stage.execute(new Cmd(), ctx, (c, x) -> { throw new RuntimeException("down"); }));
+        assertEquals(State.OPEN, stage.state());
+
+        Thread.sleep(50); // 等待冷却窗口
+        assertTrue(stage.execute(new Cmd(), ctx, (c, x) -> "ok") instanceof String s && s.equals("ok"));
+        assertEquals(State.CLOSED, stage.state(), "半开探测成功应恢复 Closed");
+    }
+
+    @Test
+    void halfOpenProbeFailureReopensCircuit() throws Exception {
+        CircuitBreakerStage stage = new CircuitBreakerStage(1, 30, e -> "fallback", 1);
+        BizContext ctx = BizContext.anonymous();
+        stage.execute(new Cmd(), ctx, (c, x) -> { throw new RuntimeException("down"); });
+        Thread.sleep(50);
+        assertEquals("fallback", stage.execute(new Cmd(), ctx, (c, x) -> { throw new RuntimeException("still down"); }));
+        assertEquals(State.OPEN, stage.state(), "半开探测失败应退回 Open");
+    }
+
     private record Cmd() implements Command {
     }
 }

@@ -15,6 +15,7 @@ import java.util.function.Function;
 public final class IdempotencyStage implements StabilityStage {
     private final Function<BizContext, String> keyExtractor;
     private final Map<String, Object> dedupTable = new ConcurrentHashMap<>();
+    private final Map<String, Object> keyLocks = new ConcurrentHashMap<>();
     private final int order;
 
     public IdempotencyStage(Function<BizContext, String> keyExtractor, int order) {
@@ -45,15 +46,17 @@ public final class IdempotencyStage implements StabilityStage {
             return next.proceed(command, context);
         }
         String composite = context.tenantId() + ":" + key;
-        Object existing = dedupTable.get(composite);
-        if (existing != null) {
-            return (R) existing;
+        synchronized (keyLocks.computeIfAbsent(composite, k -> new Object())) {
+            Object existing = dedupTable.get(composite);
+            if (existing != null) {
+                return (R) existing;
+            }
+            R result = next.proceed(command, context);
+            if (result != null) {
+                dedupTable.putIfAbsent(composite, result);
+            }
+            return result;
         }
-        R result = next.proceed(command, context);
-        if (result != null) {
-            dedupTable.putIfAbsent(composite, result);
-        }
-        return result;
     }
 
     public int dedupSize() {

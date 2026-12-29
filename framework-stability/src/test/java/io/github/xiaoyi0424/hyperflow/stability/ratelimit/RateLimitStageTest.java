@@ -29,6 +29,27 @@ class RateLimitStageTest {
         assertEquals("ok", stage.execute(new Cmd(), BizContext.of("t2", "u", "", ""), (c, x) -> "ok"));
     }
 
+    @Test
+    void warmUpLimitsColdStartBurst() {
+        // 预热因子 3、窗口 1000ms：初始容量 = stableQps/3，冷启动连发会提前触限
+        RateLimitStage stage = new RateLimitStage(3.0, 3, 1000, 1);
+        int passed = 0;
+        for (int i = 0; i < 5; i++) {
+            try {
+                stage.execute(new Cmd(), BizContext.of("t1", "u", "", ""), (c, x) -> "ok");
+                passed++;
+            } catch (BizException ignored) {
+            }
+        }
+        assertTrue(passed <= 2, "冷启动容量受预热因子限制，实际通过=" + passed);
+    }
+
+    @Test
+    void rejectsInvalidConfig() {
+        assertThrows(IllegalArgumentException.class, () -> new RateLimitStage(0, 3, 0, 1));
+        assertThrows(IllegalArgumentException.class, () -> new RateLimitStage(10, 0, 0, 1));
+    }
+
     private record Cmd() implements Command {
     }
 }

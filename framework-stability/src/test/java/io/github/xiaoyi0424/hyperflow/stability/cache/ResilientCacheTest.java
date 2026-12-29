@@ -49,6 +49,33 @@ class ResilientCacheTest {
         assertEquals(1, loaderCalls.get(), "空值哨兵防穿透");
     }
 
+    @Test
+    void concurrentMissLoadsOnlyOnce() throws Exception {
+        FlakyCache cache = new FlakyCache();
+        ResilientCache rc = new ResilientCache(cache, 60, 0);
+        AtomicInteger loaderCalls = new AtomicInteger();
+        int threads = 10;
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        try {
+            for (int i = 0; i < threads; i++) {
+                pool.submit(() -> {
+                    start.await();
+                    return rc.getOrLoad("hot", () -> {
+                        loaderCalls.incrementAndGet();
+                        return "v";
+                    });
+                });
+            }
+            start.countDown();
+            pool.shutdown();
+            assertTrue(pool.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(1, loaderCalls.get(), "热点 key 击穿时仅回源一次");
+    }
+
     private static final class FlakyCache implements CachePort {
         private final Map<String, Object> data = new ConcurrentHashMap<>();
         private boolean down = false;
