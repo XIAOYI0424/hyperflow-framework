@@ -10,6 +10,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -23,17 +24,31 @@ class ArchitectureTest {
     private static JavaClasses productionClasses() {
         return new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                .withImportOption(location -> !location.asURI().toString().contains("test-classes"))
                 .importPackages(ROOT);
     }
 
-    @Test
-    void domainMustHaveZeroThirdPartyDependency() {
-        ArchRule rule = noClasses()
+    static ArchRule domainMustHaveZeroThirdPartyDependencyRule() {
+        return noClasses()
                 .that().resideInAPackage(ROOT + ".domain..")
                 .should().dependOnClassesThat()
                 .resideOutsideOfPackages("java..", ROOT + ".domain..")
                 .because("纯业务内核必须零框架/中间件依赖");
-        rule.check(productionClasses());
+    }
+
+    @Test
+    void domainMustHaveZeroThirdPartyDependency() {
+        domainMustHaveZeroThirdPartyDependencyRule().check(productionClasses());
+    }
+
+    /** 负向验证：证明红线确实能拦截「domain 依赖第三方」的违规，防止规则形同虚设。 */
+    @Test
+    void domainRuleRejectsIllegalThirdPartyDependency() {
+        JavaClasses illegal = new ClassFileImporter()
+                .importClasses(io.github.xiaoyi0424.hyperflow.domain.fixture.IllegalDomainFixture.class);
+        assertThrows(AssertionError.class,
+                () -> domainMustHaveZeroThirdPartyDependencyRule().check(illegal),
+                "domain 依赖第三方时应被 ArchUnit 拦截");
     }
 
     @Test
