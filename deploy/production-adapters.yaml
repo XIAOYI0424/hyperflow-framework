@@ -1,0 +1,71 @@
+# 阶段 6.2 · 生产外部适配器配置模板（纯声明，内核零第三方依赖）
+# 端口契约不变；具体中间件依赖由宿主应用按 MIT/Apache-2.0/BSD-3-Clause 许可引入。
+adapterRegistry:
+  strictCoverage: true
+  requiredPorts:
+    - RecordStorePort
+    - CachePort
+    - OutboxPort
+    - EventBus
+    - PolicyPort
+    - GatewayRouter
+    - AuditSink
+    - MetricsRegistry
+
+adapters:
+  recordStore:
+    port: RecordStorePort
+    implementation: ShardingSphere-JDBC
+    license: Apache-2.0
+    capabilities: [read-write-splitting, sharding, tenant-routing]
+    healthProbe: /health/db
+    degradation: 连接池舱壁限流 + 熔断，核心链路保活
+  cache:
+    port: CachePort
+    implementation: Redis
+    license: BSD-3-Clause
+    capabilities: [resilient-cache, hotspot-replication]
+    healthProbe: /health/redis
+    degradation: 降级直连 RecordStorePort + 收紧限流保护 DB
+  outbox:
+    port: OutboxPort
+    implementation: RocketMQ-Transactional-Outbox
+    license: Apache-2.0
+    capabilities: [transactional-outbox, at-least-once]
+    healthProbe: /health/mq
+    degradation: 本地事务表累积待投递，恢复后补投，不丢不重
+  eventBus:
+    port: EventBus
+    implementation: RocketMQ
+    license: Apache-2.0
+    capabilities: [retry-with-backoff, dead-letter, consumer-idempotency]
+    healthProbe: /health/mq
+    degradation: 死信队列 + 幂等消费，故障不阻塞受理链路
+  policy:
+    port: PolicyPort
+    implementation: Nacos-Push
+    license: Apache-2.0
+    capabilities: [push-hot-reload, versioned-rollback]
+    healthProbe: /health/nacos
+    degradation: 沿用本地已验证策略快照（Fail-static）
+  gateway:
+    port: GatewayRouter
+    implementation: Apache-ShenYu
+    license: Apache-2.0
+    capabilities: [path-routing, gray-weight, one-click-rollback]
+    healthProbe: /health/gateway
+    degradation: 灰度权重归零并回滚到上一稳定版本
+  audit:
+    port: AuditSink
+    implementation: ELK
+    license: Apache-2.0
+    capabilities: [trace-correlation, governance-audit]
+    healthProbe: /health/audit
+    degradation: 本地缓冲队列，恢复后补写
+  metrics:
+    port: MetricsRegistry
+    implementation: Prometheus-Grafana-SkyWalking
+    license: Apache-2.0
+    capabilities: [golden-signals, alerting, tracing]
+    healthProbe: /health/metrics
+    degradation: 本地指标继续采集，恢复后上报

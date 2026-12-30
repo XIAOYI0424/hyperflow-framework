@@ -32,10 +32,12 @@
 - 元数据引擎 + 版本化 `ExecutionPlan`(Fail-static)、自动 CRUD/REST/OpenAPI、多租户与行/列级权限、代码生成、P0 超时预算与租户舱壁。
 - 30 项测试全绿；提交 `c0b6f87`、`b2dacd4`、`a54a926`。
 
-## v3.0（阶段 6 · 生产生态适配与插件市场，6.1/6.3 已落地）
+## v3.0（阶段 6 · 生产生态适配与插件市场，6.1~6.4 内核部分已落地）
 
 - 新增 `McpTransport` / `McpTransportGuard` SPI 与 `McpHttpTransport`（`/mcp`、`/mcp/health`、Bearer Token 身份、有界请求、稳定性守护、幂等键命名空间隔离）。
 - 新增 `LlmAiModelAdapter`（`AiModel` SPI，JDK HttpClient、超时与配额、OpenAI 兼容响应、fail-closed 降级）。
 - 新增 `PluginDescriptor` / `PluginRegistry`（许可白名单、语义化版本、SPI 主版本兼容性校验），`docs/PLUGIN_GUIDE.md` 与 `CHANGELOG.md`。
-- 新增 ArchUnit 红线 `mcpTransportMustNotBypassServer` 与负向验证；104 项测试全绿，详见 `逻辑文档/20261230_阶段6测试验证报告.md`。
-- 6.2 生产外部中间件适配器与 6.4 集群压测/PITR 规划见 `逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md`。
+- 新增 `ExternalAdapterDescriptor` / `AdapterHealthProbe` SPI 与 `AdapterRegistry`（许可白名单、8 端口严格覆盖、健康探针 fail-closed），`deploy/production-adapters.yaml` 与 `docs/PRODUCTION_ADAPTERS.md`。
+- 新增同订单模块闭环基准 `Stage6ClosedLoopBenchmarkTest` 与 `docs/OPERATIONS_DRILL.md`（7 项故障注入、灰度回滚、PITR 演练手册）。
+- 新增 ArchUnit 红线 `mcpTransportMustNotBypassServer` 与负向验证；107 项测试全绿，详见 `逻辑文档/20261230_阶段6测试验证报告.md`。
+- 外部中间件实体与集群压测/PITR 复验待真实环境，见 `逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md`。
