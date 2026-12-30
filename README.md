@@ -46,9 +46,10 @@ mvn -B verify
 - [x] **阶段 2 · 稳定性管道完整化（核心）**：令牌桶限流+预热、三态熔断+Fallback、幂等、审计、killSwitch、外部化策略热更新、Transactional Outbox、可降级缓存、分页查询、7 项故障注入验收（55 项测试全绿）
 - [x] **阶段 3 · 业务扩展能力（内核）**：领域事件总线（重试+死信+幂等）、工作流引擎（或签/会签/待办）、受理/执行分离、JWT+RBAC、插件生命周期管理、高并发下单全链路样例（73 项测试全绿）
 - [x] **阶段 4 · 高并发底座与规模化（内核）**：Snowflake ID、多租户三模式隔离、网关灰度与一键回滚、配置中心 Push 热更新、优雅停机、黄金四指标与容量估算、K8s/Helm 部署清单（86 项测试全绿）
-- [x] **阶段 5 · AI / MCP 一等公民**：`plugin-ai-mcp` 契约、需求→元数据→Handler 骨架与人工 review、策略辅助生成、底座治理保持（95 项测试全绿，含生成物实编译与 SLO 验收）
+- [x] **阶段 5 · AI / MCP 一等公民**：`plugin-ai-mcp` 契约、需求→元数据→Handler 骨架与人工 review、策略辅助生成、底座治理保持（95 项测试全绿，含生成物实编译与 SLO 验收；提交 `c450ffd`）
+- [ ] **阶段 6 · 生产生态适配与插件市场（v3.0，规划中）**：HTTP MCP 传输、真实 LLM 与中间件适配器、插件市场与语义化版本、同业务闭环压测/PITR —— 设计见 [`逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md`](逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md)
 
-> 生产级外部中间件适配器（ShenYu / Nacos+Sentinel / ShardingSphere / Prometheus+Grafana / 真实 LLM / HTTP MCP 传输）与集群级压测、PITR 演练见各阶段报告的 MVP 边界说明。
+> 生产级外部中间件适配器（ShenYu / Nacos+Sentinel / ShardingSphere / Prometheus+Grafana / 真实 LLM / HTTP MCP 传输）与集群级压测、PITR 演练已纳入阶段 6 规划；当前内核的 MVP 边界见各阶段报告。
 
 ## 许可证
 

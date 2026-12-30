@@ -1,0 +1,37 @@
+# Changelog
+
+所有重要变更按版本归档。版本策略见 `逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md` §2.4：
+内核 API 破坏性变更升主版本，新增 SPI 与非破坏性能力升次版本，修复升修订号。
+
+## v2.0（阶段 5 · AI / MCP 一等公民，2026-12-30）
+
+- 新增 `plugin-ai-mcp`：MCP JSON-RPC 2.0 契约、9 个受治理工具、按调用者自身权限过滤 `tools/list` 与执行 `tools/call`。
+- 新增 `McpGovernance` SPI 与 `PipelineMcpGovernance` 宿主实现：RBAC → `StabilityPipeline` → `AuditSink` → `Outbox`；幂等重放不重复投递。
+- 新增 `AiModel` SPI、`RuleBasedAiModel`、`AiDraftService` 人工 review 门禁（禁止自审）、`HandlerSkeletonGenerator`（只 import java/domain/spi）、`PolicyAdvisor`（限流/舱壁/超时建议）。
+- 新增 ArchUnit 红线 `aiMcpPluginsMustNotBypassGovernance` 与负向验证；AI 生成物源码实编译并执行、验证故障注入与 SLO。
+- 新增 `docs/MCP_CONTRACT.md`、`docs/SLO.md` AI/MCP 治理红线；95 项测试全绿；提交 `c450ffd`。
+
+## v1.0（阶段 4 · 高并发底座与规模化，2026-12-30）
+
+- 新增 Snowflake ID、多租户三模式隔离、网关灰度与一键回滚、配置中心 Push 热更新、优雅停机、黄金四指标与容量估算、K8s/Helm 部署清单。
+- 86 项测试全绿；提交 `ce0cfb3`。
+
+## v0.5（阶段 3 · 业务扩展能力，2026-12-29）
+
+- 新增领域事件总线（重试+死信+幂等）、工作流引擎（或签/会签/待办）、受理/执行分离、JWT+RBAC、插件生命周期管理、高并发下单全链路样例。
+- 73 项测试全绿；提交 `688f2da`、`3257686`。
+
+## v0.3（阶段 2 · 稳定性管道完整化，2026-12-29）
+
+- 新增 `StabilityPipeline`、令牌桶限流+预热、三态熔断+Fallback、幂等、审计、killSwitch、策略热更新、Transactional Outbox、可降级缓存、分页查询与 7 项故障注入验收。
+- 55 项测试全绿；提交 `f143726`、`b00a707`。
+
+## v0.1（阶段 0~1 · 工程地基与 MVP，2026-12-29）
+
+- 多模块骨架、Domain 零依赖、核心 SPI、ArchUnit 红线与负向验证、SLO 基线、许可证策略。
+- 元数据引擎 + 版本化 `ExecutionPlan`(Fail-static)、自动 CRUD/REST/OpenAPI、多租户与行/列级权限、代码生成、P0 超时预算与租户舱壁。
+- 30 项测试全绿；提交 `c0b6f87`、`b2dacd4`、`a54a926`。
+
+## v3.0（阶段 6 · 生产生态适配与插件市场，规划中）
+
+- 规划范围与验收标准见 `逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md`。
