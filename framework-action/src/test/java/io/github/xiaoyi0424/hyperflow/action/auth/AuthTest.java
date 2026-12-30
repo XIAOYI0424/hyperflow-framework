@@ -34,6 +34,26 @@ class AuthTest {
     }
 
     @Test
+    void jwtRejectsBlankAndNullToken() {
+        JwtTokenService jwt = new JwtTokenService("secret", 3600);
+        assertTrue(jwt.verify(null).isEmpty());
+        assertTrue(jwt.verify("").isEmpty());
+        assertTrue(jwt.verify("   ").isEmpty());
+    }
+
+    @Test
+    void jwtRejectsTamperedPayload() {
+        JwtTokenService jwt = new JwtTokenService("secret", 3600);
+        String token = jwt.issue(new Identity("u1", "t1", Set.of("admin"), Set.of("order.write")));
+        // 篡改 payload 但保留原签名
+        String[] parts = token.split("\\.");
+        String fakePayload = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("{\"sub\":\"root\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String tampered = parts[0] + "." + fakePayload + "." + parts[2];
+        assertTrue(jwt.verify(tampered).isEmpty(), "payload 篡改应被签名校验拦截");
+    }
+
+    @Test
     void rbacChecksRoleAndDirectPermissions() {
         RbacAuthorizer rbac = new RbacAuthorizer();
         rbac.grant("admin", "order.write", "order.read");

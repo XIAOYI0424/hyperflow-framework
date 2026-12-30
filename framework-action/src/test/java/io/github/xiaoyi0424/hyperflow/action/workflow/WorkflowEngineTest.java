@@ -63,6 +63,35 @@ class WorkflowEngineTest {
         assertEquals(WorkflowEngine.Status.REJECTED, engine.status(id));
     }
 
+    @Test
+    void unknownWorkflowAndDoubleApproveRejected() {
+        WorkflowEngine engine = new WorkflowEngine(null);
+        engine.registerDefinition(new WorkflowDefinition("leave", List.of(
+                WorkflowDefinition.Node.approval("n1", "主管",
+                        WorkflowDefinition.ApprovalMode.ANY, List.of("mgr")))));
+        BizContext ctx = BizContext.of("t1", "alice", "", "r4");
+        assertThrows(IllegalArgumentException.class, () -> engine.start("missing", ctx));
+        String id = engine.start("leave", ctx);
+        engine.approve(id, "mgr", true, ctx);
+        assertEquals(WorkflowEngine.Status.COMPLETED, engine.status(id));
+        assertThrows(IllegalStateException.class, () -> engine.approve(id, "mgr", true, ctx),
+                "已结束实例不可重复审批");
+        assertTrue(engine.completedHistory("mgr").contains(id));
+        assertNull(engine.status("unknown"));
+    }
+
+    @Test
+    void allApprovalRejectionEndsImmediately() {
+        WorkflowEngine engine = new WorkflowEngine(null);
+        engine.registerDefinition(new WorkflowDefinition("purchase", List.of(
+                WorkflowDefinition.Node.approval("n1", "会签",
+                        WorkflowDefinition.ApprovalMode.ALL, List.of("a", "b")))));
+        BizContext ctx = BizContext.of("t1", "alice", "", "r5");
+        String id = engine.start("purchase", ctx);
+        engine.approve(id, "a", false, ctx);
+        assertEquals(WorkflowEngine.Status.REJECTED, engine.status(id));
+    }
+
     private static final class RecordingEventBus implements io.github.xiaoyi0424.hyperflow.spi.eventbus.EventBus {
         private final List<String> events;
 

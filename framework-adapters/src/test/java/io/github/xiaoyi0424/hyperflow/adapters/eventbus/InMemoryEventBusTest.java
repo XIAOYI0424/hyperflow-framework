@@ -42,6 +42,17 @@ class InMemoryEventBusTest {
     }
 
     @Test
+    void eventTypeIsolationAndNoSubscriber() {
+        InMemoryEventBus bus = new InMemoryEventBus();
+        List<String> received = new ArrayList<>();
+        bus.subscribe("TypeA", e -> received.add(e.id()));
+        bus.publish(new DomainEvent("e-a", "TypeA", "a1", Map.of()));
+        bus.publish(new DomainEvent("e-b", "TypeB", "b1", Map.of())); // 无订阅者
+        assertEquals(List.of("e-a"), received, "仅投递给匹配类型订阅者");
+        assertEquals(0, bus.deadLetterCount());
+    }
+
+    @Test
     void succeedsOnRetry() {
         InMemoryEventBus bus = new InMemoryEventBus(3);
         AtomicInteger attempts = new AtomicInteger();
