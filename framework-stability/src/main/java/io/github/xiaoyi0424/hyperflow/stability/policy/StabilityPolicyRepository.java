@@ -1,5 +1,7 @@
 package io.github.xiaoyi0424.hyperflow.stability.policy;
 
+import io.github.xiaoyi0424.hyperflow.spi.stability.PolicyPort;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Map;
@@ -11,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 外部化稳定性策略仓库：从 stability/<action>.properties 加载，支持运行时热更新（无需重启）。
  * 策略与业务代码分离，调限流/熔断/开关不改业务代码。
  */
-public final class StabilityPolicyRepository {
+public final class StabilityPolicyRepository implements PolicyPort {
     private final Map<String, Map<String, String>> policies = new ConcurrentHashMap<>();
 
     public void loadFromClasspath(String action, String resourcePath) {
@@ -34,8 +36,14 @@ public final class StabilityPolicyRepository {
         policies.computeIfAbsent(action, k -> new ConcurrentHashMap<>()).put(key, value);
     }
 
+    @Override
     public Optional<String> get(String action, String key) {
         return Optional.ofNullable(policies.get(action)).map(m -> m.get(key));
+    }
+
+    @Override
+    public Map<String, String> snapshot(String action) {
+        return Map.copyOf(policies.getOrDefault(action, Map.of()));
     }
 
     public boolean enabled(String action, String key, boolean defaultValue) {

@@ -26,6 +26,14 @@
 2. 依赖方向单向指向内核；`framework-spi` 不依赖任何具体实现层。
 3. 模块间无包循环依赖。
 4. `app-sample`（业务模块）只依赖 `domain` 与 `spi`，禁止依赖 `adapters`/`stability`/`action` 具体实现。
+5. `plugins`（含 `plugin-ai-mcp` / AI 生成流水线）只依赖 `domain`/`spi`/`metadata`，禁止绕过 `McpGovernance` 直连 `adapters`/`stability`/`action`；AI 生成物只允许 import `java..`/`domain..`/`spi..`。
+
+## AI / MCP 治理红线（阶段 5 起强制）
+
+1. 调用者身份由宿主认证层注入，MCP 客户端不得自报身份；`tools/list` 与 `tools/call` 按调用者自身权限 fail-closed。
+2. 所有 MCP 工具调用经 `McpGovernance` 进入同一 RBAC + StabilityPipeline + AuditSink + Outbox；幂等重放不重复写 Outbox。
+3. AI 生成物固定 `PENDING_REVIEW`，审批人与提交者必须分离，未审批不得编译生效；策略写入仅限白名单键。
+4. AI 生成的新模块必须复验全部 ArchUnit 规则、故障注入清单与 SLO 后方可灰度。
 
 ## 许可证红线
 

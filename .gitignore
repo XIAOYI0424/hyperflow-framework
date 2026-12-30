@@ -25,3 +25,6 @@ desktop.ini
 *.log
 *.tmp
 logs/
+
+# WorkBuddy project data (not part of framework sources)
+.workbuddy-ai/

@@ -104,6 +104,33 @@ class ArchitectureTest {
                 .check(productionClasses());
     }
 
+    /** 阶段 5 治理红线：AI/MCP 插件不得直连底座实现，必须经 McpGovernance SPI 进入同一管道。 */
+    static ArchRule aiMcpPluginsMustNotBypassGovernanceRule() {
+        return noClasses()
+                .that().resideInAPackage(ROOT + ".plugins..")
+                .should().dependOnClassesThat()
+                .resideInAnyPackage(
+                        ROOT + ".adapters..",
+                        ROOT + ".stability..",
+                        ROOT + ".action..")
+                .because("AI/MCP 插件禁止绕过 McpGovernance 直连稳定性/适配器/动作实现");
+    }
+
+    @Test
+    void aiMcpPluginsMustNotBypassGovernance() {
+        aiMcpPluginsMustNotBypassGovernanceRule().check(productionClasses());
+    }
+
+    /** 负向验证：证明 AI/MCP 治理红线确实能拦截绕过 SPI 的插件实现。 */
+    @Test
+    void aiMcpRuleRejectsIllegalPluginDependency() {
+        JavaClasses illegal = new ClassFileImporter()
+                .importClasses(io.github.xiaoyi0424.hyperflow.plugins.fixture.IllegalPluginFixture.class);
+        assertThrows(AssertionError.class,
+                () -> aiMcpPluginsMustNotBypassGovernanceRule().check(illegal),
+                "插件直连底座实现时应被 ArchUnit 拦截");
+    }
+
     @Test
     void modulesMustBeFreeOfPackageCycles() {
         slices()
@@ -125,5 +152,10 @@ class ArchitectureTest {
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".sample.")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".spi.mcp.")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".spi.ai.")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.mcp.")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.ai.")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.mcp.")));
     }
 }

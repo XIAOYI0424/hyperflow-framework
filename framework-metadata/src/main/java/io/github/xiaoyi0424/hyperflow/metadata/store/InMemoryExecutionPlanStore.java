@@ -2,6 +2,8 @@ package io.github.xiaoyi0424.hyperflow.metadata.store;
 
 import io.github.xiaoyi0424.hyperflow.metadata.compile.ExecutionPlan;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -19,6 +21,11 @@ public final class InMemoryExecutionPlanStore implements ExecutionPlanStore {
     @Override
     public Optional<ExecutionPlan> latest(String modelName) {
         return Optional.ofNullable(plans.get(modelName));
+    }
+
+    @Override
+    public Collection<ExecutionPlan> latestPlans() {
+        return List.copyOf(plans.values());
     }
 
     @Override

@@ -10,7 +10,7 @@
     </parent>
     <artifactId>framework-adapters</artifactId>
     <name>HyperFlow :: Adapters</name>
-    <description>Inbound / Outbound 适配器（后续阶段实现）</description>
+    <description>Inbound / Outbound 适配器（HTTP/CRUD、存储、事件总线、治理网关与 MCP 宿主实现）</description>
     <dependencies>
         <dependency>
             <groupId>io.github.xiaoyi0424.hyperflow</groupId>

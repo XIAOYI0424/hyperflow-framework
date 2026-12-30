@@ -10,7 +10,7 @@
     </parent>
     <artifactId>framework-spi</artifactId>
     <name>HyperFlow :: SPI</name>
-    <description>全部扩展点接口：BusinessHandler / StabilityStage / ModelHook 等</description>
+    <description>全部扩展点接口：BusinessHandler / StabilityStage / ModelHook / McpGovernance / AiModel 等</description>
     <dependencies>
         <dependency>
             <groupId>io.github.xiaoyi0424.hyperflow</groupId>

@@ -10,7 +10,7 @@
     </parent>
     <artifactId>framework-plugins</artifactId>
     <name>HyperFlow :: Plugins</name>
-    <description>可开关内置插件（后续阶段实现）</description>
+    <description>可开关内置插件：plugin-codegen、plugin-ai-mcp（MCP Server 与 AI 辅助交付）</description>
     <dependencies>
         <dependency>
             <groupId>io.github.xiaoyi0424.hyperflow</groupId>
