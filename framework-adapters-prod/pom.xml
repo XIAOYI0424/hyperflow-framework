@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+        <artifactId>hyperflow-framework</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>framework-adapters-prod</artifactId>
+    <name>HyperFlow :: Production Adapters (Optional Profile)</name>
+    <description>阶段 7 可选生产适配器模块：契约目录、fail-closed 健康探针与实体客户端接入位</description>
+    <dependencies>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>framework-spi</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>framework-domain</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+            <artifactId>framework-adapters</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.tngtech.archunit</groupId>
+            <artifactId>archunit-junit5</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

@@ -27,3 +27,12 @@ jobs:
             exit 1
           fi
           echo "License guard passed"
+      - name: Production adapter profile verification
+        run: |
+          mvn -B verify -Pprod-adapters
+          mvn -B dependency:tree -Pprod-adapters -DoutputFile=/tmp/deps-prod.txt
+          if grep -Ei 'agpl|bsl|sustainable-use' /tmp/deps-prod.txt; then
+            echo "Forbidden license detected in production adapter profile" >&2
+            exit 1
+          fi
+          echo "Production adapter profile passed"

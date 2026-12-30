@@ -42,6 +42,8 @@
 - 新增 ArchUnit 红线 `mcpTransportMustNotBypassServer` 与负向验证；107 项测试全绿，详见 `逻辑文档/20261230_阶段6测试验证报告.md`。
 - 外部中间件实体与集群压测/PITR 复验待真实环境，见 `逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md`。
 
-## v3.1（阶段 7 · 外部中间件实体适配与集群验收，规划中）
+## v3.1（阶段 7 · 外部中间件实体适配与集群验收，Profile 骨架已落地）
 
-- 规划范围与验收标准见 `逻辑文档/20261230_阶段7_外部中间件实体适配与集群验收设计.md`：可选 `prod-adapters` Profile、集群 7 项故障注入复验、灰度回滚、PITR 与双轨基准。
+- 新增可选 Maven Profile `prod-adapters` 与 `framework-adapters-prod` 模块：`ProductionAdapterCatalog`（8 端口描述符与许可白名单）、`ProductionAdapterBootstrap`（fail-closed 健康探针与 `bindProbe` 装配接口）。
+- 新增 ArchUnit 红线 `coreMustNotDependOnProdAdapters`、`prodAdaptersMustStayWithinContractBoundary` 与负向验证；CI 增加 Profile 双构建与许可证扫描。
+- 默认构建 109 项 / Profile 113 项测试全绿，详见 `逻辑文档/20261230_阶段7测试验证报告.md`；实体客户端与集群验收待真实环境，见 `逻辑文档/20261230_阶段7_外部中间件实体适配与集群验收设计.md`。

@@ -155,6 +155,40 @@ class ArchitectureTest {
                 "传输层直连工具时应被 ArchUnit 拦截");
     }
 
+    /** 阶段 7 红线：核心模块不得依赖可选 prod 适配器，保证默认构建零第三方 compile 依赖。 */
+    static ArchRule coreMustNotDependOnProdAdaptersRule() {
+        return noClasses()
+                .that().resideInAnyPackage(
+                        ROOT + ".domain..", ROOT + ".spi..", ROOT + ".stability..",
+                        ROOT + ".metadata..", ROOT + ".action..", ROOT + ".adapters..",
+                        ROOT + ".plugins..", ROOT + ".sample..")
+                .and().resideOutsideOfPackages(ROOT + ".adapters.prod..")
+                .should().dependOnClassesThat()
+                .resideInAPackage(ROOT + ".adapters.prod..")
+                .because("核心模块禁止依赖可选生产适配器实现");
+    }
+
+    @Test
+    void coreMustNotDependOnProdAdapters() {
+        coreMustNotDependOnProdAdaptersRule().check(productionClasses());
+    }
+
+    /** 阶段 7 红线：prod 适配器只依赖契约层与已允许的底座内核。 */
+    static ArchRule prodAdaptersMustStayWithinContractBoundaryRule() {
+        return classes()
+                .that().resideInAPackage(ROOT + ".adapters.prod..")
+                .should().onlyDependOnClassesThat()
+                .resideInAnyPackage("java..", ROOT + ".domain..", ROOT + ".spi..",
+                        ROOT + ".adapters..", ROOT + ".metadata..")
+                .allowEmptyShould(true)
+                .because("生产适配器不得反向依赖 plugins/sample 等层");
+    }
+
+    @Test
+    void prodAdaptersMustStayWithinContractBoundary() {
+        prodAdaptersMustStayWithinContractBoundaryRule().check(productionClasses());
+    }
+
     @Test
     void modulesMustBeFreeOfPackageCycles() {
         slices()

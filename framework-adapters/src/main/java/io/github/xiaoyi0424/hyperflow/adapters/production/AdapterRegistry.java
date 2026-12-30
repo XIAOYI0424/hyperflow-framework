@@ -69,6 +69,15 @@ public final class AdapterRegistry {
         return true;
     }
 
+    /** 替换已注册适配器的健康探针（用于从 fail-closed 占位切换到真实中间件探测）。 */
+    public void bindProbe(String adapterName, AdapterHealthProbe probe) {
+        Objects.requireNonNull(probe, "probe");
+        if (!descriptors.containsKey(adapterName)) {
+            throw new IllegalArgumentException("Unknown adapter: " + adapterName);
+        }
+        probes.put(adapterName, probe);
+    }
+
     public Optional<ExternalAdapterDescriptor> forPort(String port) {
         return descriptors.values().stream()
                 .filter(d -> d.port().equals(port))

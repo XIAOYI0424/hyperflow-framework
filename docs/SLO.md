@@ -36,6 +36,7 @@
 4. AI 生成的新模块必须复验全部 ArchUnit 规则、故障注入清单与 SLO 后方可灰度。
 5. 阶段 6 传输红线：MCP 传输层不得绕过 `McpServer` 直连工具；身份只来自宿主 `TokenVerifier`，客户端权限头一律忽略；请求体有界且传输请求经 `McpTransportGuard` 进入稳定性管道；插件须通过许可白名单（MIT/Apache-2.0/BSD-3-Clause）与 SPI 主版本兼容性校验。
 6. 阶段 6 生产适配器红线：外部适配器须声明 `ExternalAdapterDescriptor`（许可白名单 + 端口契约），`AdapterRegistry` 在端口覆盖不全或健康探针异常时 fail-closed，禁止作为就绪实例接流。
+7. 阶段 7 Profile 红线：可选 `framework-adapters-prod` 仅由 `-Pprod-adapters` 激活；核心模块不得依赖 `adapters.prod..`（ArchUnit 负向验证），默认构建 `mvn -B verify` 必须保持零第三方 compile 依赖；双构建均需通过许可证扫描。
 
 ## 许可证红线
 

@@ -83,6 +83,11 @@
                 <artifactId>app-sample</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <dependency>
+                <groupId>io.github.xiaoyi0424.hyperflow</groupId>
+                <artifactId>framework-adapters-prod</artifactId>
+                <version>${project.version}</version>
+            </dependency>
 
             <dependency>
                 <groupId>org.junit</groupId>
@@ -127,4 +132,14 @@
             </plugins>
         </pluginManagement>
     </build>
+
+    <profiles>
+        <!-- 阶段 7：生产外部中间件实体适配可选模块；默认构建仍为零第三方 compile 依赖 -->
+        <profile>
+            <id>prod-adapters</id>
+            <modules>
+                <module>framework-adapters-prod</module>
+            </modules>
+        </profile>
+    </profiles>
 </project>
