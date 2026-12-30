@@ -34,6 +34,7 @@
 2. 所有 MCP 工具调用经 `McpGovernance` 进入同一 RBAC + StabilityPipeline + AuditSink + Outbox；幂等重放不重复写 Outbox。
 3. AI 生成物固定 `PENDING_REVIEW`，审批人与提交者必须分离，未审批不得编译生效；策略写入仅限白名单键。
 4. AI 生成的新模块必须复验全部 ArchUnit 规则、故障注入清单与 SLO 后方可灰度。
+5. 阶段 6 传输红线：MCP 传输层不得绕过 `McpServer` 直连工具；身份只来自宿主 `TokenVerifier`，客户端权限头一律忽略；请求体有界且传输请求经 `McpTransportGuard` 进入稳定性管道；插件须通过许可白名单（MIT/Apache-2.0/BSD-3-Clause）与 SPI 主版本兼容性校验。
 
 ## 许可证红线
 

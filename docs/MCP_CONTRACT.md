@@ -55,7 +55,21 @@ Host Auth (JWT/TokenVerifier)
 3. **策略建议**：`PolicyAdvisor` 按 Little's Law 与容量模型推导限流阈值（QPS × 1.5）、舱壁容量（QPS × P99秒 × 2）、超时预算（SLO P99 × 0.8）及所需 DB QPS。
 4. **人工 review 门禁**：`ai.review` 要求审批人与提交者不同；`model.compile` 仅接受 `APPROVED` 草案。生成与审批事件均写入 `AuditSink`。
 
-## 5. 装配示例
+## 5. HTTP / SSE 传输（阶段 6.1）
+
+`McpHttpTransport` 实现 `McpTransport` SPI，基于 JDK HttpServer 暴露：
+
+| 端点 | 方法 | 说明 |
+|---|---|---|
+| `/mcp` | POST | JSON-RPC 2.0 请求体，需 `Authorization: Bearer <token>` |
+| `/mcp/health` | GET | 健康检查，返回 `status: UP` 与插件版本 |
+
+- **身份**：`BearerTokenIdentityResolver` 委托 `TokenVerifier`（如 `JwtTokenService` / OAuth2/JWKS 适配器）解析 `Identity`；缺失或失效返回 401（`-32001`）并写 `MCP_TRANSPORT_UNAUTHORIZED` 审计。客户端自报 `X-Data-Perm` / `X-Column-Perm` 等权限头被忽略，数据权限由宿主 `PermissionProvider` 基于身份注入。
+- **有界请求**：默认请求体上限 64 KiB，超限返回 413（`-32002`）；传输请求经 `McpTransportGuard` → `PipelineMcpTransportGuard` 进入同一 `StabilityPipeline`（超时/舱壁/限流/审计）。
+- **幂等键隔离**：传输层与工具层可能共用同一管道，`PipelineMcpTransportGuard` 为传输请求使用 `transport:<requestId>` 命名空间，避免与工具级 `McpResult` 去重冲突。
+- **错误映射**：`STABILITY.TIMEOUT` → 504、`BULKHEAD_FULL`/`RATE_LIMITED` → 429、未捕获异常 → 500（`-32603`），均返回 JSON-RPC 错误信封。
+
+## 6. 装配示例
 
 ```java
 RbacAuthorizer rbac = new RbacAuthorizer();
@@ -70,8 +84,12 @@ StabilityPipeline pipeline = new StabilityPipeline(List.of(
         new AuditStage("mcp", auditSink, 5)));
 McpGovernance governance = new PipelineMcpGovernance(rbac, pipeline, auditSink, outbox);
 McpServer server = McpServer.builtin(governance, planStore, policies,
-        new CrudRecordQueryAdapter(planStore, crudEngine));
+        new CrudRecordQueryAdapter(planStore, crudEngine), llmAiModelAdapter);
+McpHttpTransport transport = new McpHttpTransport(server,
+        new BearerTokenIdentityResolver(new HeaderTokenVerifier(jwt)),
+        new PipelineMcpTransportGuard(pipeline), governance);
+transport.start(8080);
 String response = server.handle(jsonRpc, verifiedIdentity, bizContext);
 ```
 
-`McpServer` 实现 `Plugin` SPI，可由 `PluginManager` 统一注册与 `init → start → stop` 生命周期管理。完整端到端验收见 `逻辑文档/20261230_阶段5测试验证报告.md`。
+`McpServer` 实现 `Plugin` SPI，可由 `PluginManager` / `PluginRegistry` 统一注册、许可校验与 `init → start → stop` 生命周期管理。端到端验收见 `逻辑文档/20261230_阶段5测试验证报告.md` 与 `逻辑文档/20261230_阶段6测试验证报告.md`。

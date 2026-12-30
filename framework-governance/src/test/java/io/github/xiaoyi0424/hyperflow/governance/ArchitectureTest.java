@@ -131,6 +131,30 @@ class ArchitectureTest {
                 "插件直连底座实现时应被 ArchUnit 拦截");
     }
 
+    /** 阶段 6 治理红线：MCP 传输层不得绕过 McpServer 直接调用具体工具。 */
+    static ArchRule mcpTransportMustNotBypassServerRule() {
+        return noClasses()
+                .that().resideInAPackage(ROOT + ".plugins.mcp.transport..")
+                .should().dependOnClassesThat()
+                .resideInAPackage(ROOT + ".plugins.mcp.tools..")
+                .because("传输层必须经 McpServer 统一鉴权与治理分发，禁止直连工具");
+    }
+
+    @Test
+    void mcpTransportMustNotBypassServer() {
+        mcpTransportMustNotBypassServerRule().check(productionClasses());
+    }
+
+    /** 负向验证：证明传输层红线确实能拦截直接依赖工具的实现。 */
+    @Test
+    void mcpTransportRuleRejectsIllegalToolDependency() {
+        JavaClasses illegal = new ClassFileImporter()
+                .importClasses(io.github.xiaoyi0424.hyperflow.plugins.mcp.transport.fixture.IllegalTransportFixture.class);
+        assertThrows(AssertionError.class,
+                () -> mcpTransportMustNotBypassServerRule().check(illegal),
+                "传输层直连工具时应被 ArchUnit 拦截");
+    }
+
     @Test
     void modulesMustBeFreeOfPackageCycles() {
         slices()
@@ -157,5 +181,8 @@ class ArchitectureTest {
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.mcp.")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.ai.")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.mcp.")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.mcp.transport.")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.ai.LlmAiModelAdapter")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.manager.PluginRegistry")));
     }
 }

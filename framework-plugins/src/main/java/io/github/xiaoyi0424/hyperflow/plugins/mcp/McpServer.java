@@ -15,6 +15,7 @@ import io.github.xiaoyi0424.hyperflow.plugins.mcp.tools.PolicyGetTool;
 import io.github.xiaoyi0424.hyperflow.plugins.mcp.tools.PolicySetTool;
 import io.github.xiaoyi0424.hyperflow.plugins.mcp.tools.PolicySuggestTool;
 import io.github.xiaoyi0424.hyperflow.plugins.mcp.tools.RecordQueryTool;
+import io.github.xiaoyi0424.hyperflow.spi.ai.AiModel;
 import io.github.xiaoyi0424.hyperflow.spi.auth.Identity;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordQueryPort;
 import io.github.xiaoyi0424.hyperflow.spi.mcp.McpGovernance;
@@ -53,10 +54,16 @@ public final class McpServer implements Plugin {
         this.governance = java.util.Objects.requireNonNull(governance, "governance");
     }
 
-    /** 一键装配内置 MCP 工具集与 AI 交付流水线。 */
+    /** 一键装配内置 MCP 工具集与 AI 交付流水线（默认离线确定性 AiModel）。 */
     public static McpServer builtin(McpGovernance governance, ExecutionPlanStore planStore,
                                     PolicyPort policyPort, RecordQueryPort queryPort) {
-        AiDraftService drafts = new AiDraftService(new RuleBasedAiModel(), governance);
+        return builtin(governance, planStore, policyPort, queryPort, new RuleBasedAiModel());
+    }
+
+    /** 可替换 AiModel（如 LlmAiModelAdapter）的一键装配。 */
+    public static McpServer builtin(McpGovernance governance, ExecutionPlanStore planStore,
+                                    PolicyPort policyPort, RecordQueryPort queryPort, AiModel aiModel) {
+        AiDraftService drafts = new AiDraftService(aiModel, governance);
         McpServer server = new McpServer(governance);
         server.draftService = drafts;
         server.register(new ModelListTool(planStore));
