@@ -41,3 +41,7 @@
 - 新增同订单模块闭环基准 `Stage6ClosedLoopBenchmarkTest` 与 `docs/OPERATIONS_DRILL.md`（7 项故障注入、灰度回滚、PITR 演练手册）。
 - 新增 ArchUnit 红线 `mcpTransportMustNotBypassServer` 与负向验证；107 项测试全绿，详见 `逻辑文档/20261230_阶段6测试验证报告.md`。
 - 外部中间件实体与集群压测/PITR 复验待真实环境，见 `逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md`。
+
+## v3.1（阶段 7 · 外部中间件实体适配与集群验收，规划中）
+
+- 规划范围与验收标准见 `逻辑文档/20261230_阶段7_外部中间件实体适配与集群验收设计.md`：可选 `prod-adapters` Profile、集群 7 项故障注入复验、灰度回滚、PITR 与双轨基准。
