@@ -1,5 +1,6 @@
 package io.github.xiaoyi0424.hyperflow.plugins.manager;
 
+import io.github.xiaoyi0424.hyperflow.plugins.mcp.JsonCodec;
 import io.github.xiaoyi0424.hyperflow.spi.plugin.Plugin;
 
 import java.util.ArrayList;
@@ -19,11 +20,17 @@ import java.util.Set;
  */
 public final class PluginRegistry {
     private final PluginManager manager;
+    private final PluginQuota quota;
     private final Map<String, String> hostSpis = new HashMap<>();
     private final Map<String, PluginDescriptor> descriptors = new LinkedHashMap<>();
 
     public PluginRegistry(PluginManager manager, Set<String> hostContracts) {
+        this(manager, hostContracts, PluginQuota.defaults());
+    }
+
+    public PluginRegistry(PluginManager manager, Set<String> hostContracts, PluginQuota quota) {
         this.manager = Objects.requireNonNull(manager, "manager");
+        this.quota = Objects.requireNonNull(quota, "quota");
         if (hostContracts != null) {
             for (String spi : hostContracts) {
                 requireContractFormat(spi);
@@ -41,6 +48,12 @@ public final class PluginRegistry {
         }
         if (descriptors.containsKey(descriptor.name())) {
             throw new IllegalArgumentException("Duplicate plugin descriptor: " + descriptor.name());
+        }
+        if (descriptors.size() >= quota.maxPlugins()) {
+            throw new IllegalArgumentException("Plugin count quota exceeded: " + quota.maxPlugins());
+        }
+        if (config != null) {
+            quota.checkConfig(JsonCodec.toJson(config));
         }
         for (String required : descriptor.requiredSpis()) {
             String[] parts = contractParts(required);

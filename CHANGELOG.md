@@ -46,4 +46,5 @@
 
 - 新增可选 Maven Profile `prod-adapters` 与 `framework-adapters-prod` 模块：`ProductionAdapterCatalog`（8 端口描述符与许可白名单）、`ProductionAdapterBootstrap`（fail-closed 健康探针与 `bindProbe` 装配接口）。
 - 新增 ArchUnit 红线 `coreMustNotDependOnProdAdapters`、`prodAdaptersMustStayWithinContractBoundary` 与负向验证；CI 增加 Profile 双构建与许可证扫描。
-- 默认构建 109 项 / Profile 113 项测试全绿，详见 `逻辑文档/20261230_阶段7测试验证报告.md`；实体客户端与集群验收待真实环境，见 `逻辑文档/20261230_阶段7_外部中间件实体适配与集群验收设计.md`。
+- 新增插件类加载隔离与资源配额：`IsolatedPluginClassLoader`（Domain/SPI/Metadata 契约父优先）、`PluginIsolationManager`、`PluginQuota`，`PluginRegistry` 强制插件数量与配置大小上限。
+- 默认构建 111 项 / Profile 115 项测试全绿，详见 `逻辑文档/20261230_阶段7测试验证报告.md`；实体客户端与集群验收待真实环境，见 `逻辑文档/20261230_阶段7_外部中间件实体适配与集群验收设计.md`。

@@ -62,7 +62,19 @@ server.register(new MyTool());
 
 实现 `AiModel.generate(prompt)` 替换 `RuleBasedAiModel`（生产可用 `LlmAiModelAdapter`）：带超时预算、提示词与输出配额、失败降级；模型输出一律不可信，必须经 `ModelValidator`、import 白名单与人工 review 才能生效。
 
-## 6. 升级与兼容策略
+## 6. 类加载隔离与资源配额（阶段 7）
+
+- `IsolatedPluginClassLoader`：JDK / `domain..` / `spi..` / `metadata..` 契约类一律父优先，保证插件与宿主共享同一 SPI 类型身份；插件自有类按独立 URL 隔离，避免同名类冲突。
+- `PluginIsolationManager`：按插件名创建与关闭隔离加载器，防止类加载器泄漏。
+- `PluginQuota`（默认 64 插件 / 64 KiB 隔离配置 / 单插件 4096 类）：`PluginRegistry` 强制插件数量与配置字节上限，类加载器强制类数量上限；越界即 fail-closed。
+
+```java
+PluginRegistry registry = new PluginRegistry(new PluginManager(), hostSpis, PluginQuota.defaults());
+PluginIsolationManager isolation = new PluginIsolationManager(PluginQuota.defaults(), getClass().getClassLoader());
+IsolatedPluginClassLoader loader = isolation.create("plugin-ai-mcp", pluginUrls);
+```
+
+## 7. 升级与兼容策略
 
 - 内核 API 破坏性变更 → 升主版本；新增 SPI / 非破坏性能力 → 升次版本；修复 → 升修订号。
 - 变更记录见 [`CHANGELOG.md`](../CHANGELOG.md)，阶段 6 设计见 `逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md`。
