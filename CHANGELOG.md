@@ -214,3 +214,10 @@
 - 新增 `adapters.prod.redis.RedisCachePort implements CachePort`（GET/SETEX/DEL/PING），宕机抛异常由 ResilientCache 降级直连 DB；探针绑定 `cache` 端口实现就绪治理。
 - 新增测试用 `FakeRespServer`（真实 RESP2 协议，close 强制断开连接模拟宕机）与 `RedisRespAdapterTest`(4 项)。
 - 默认构建 186 项 / Profile 194 项测试全绿。
+
+## 补齐阶段 L（2026-12-31 · JDBC 读写分离与分片路由）
+
+- 新增 `adapters.prod.sharding.ShardingRecordStore`：主键哈希取模路由到 N 分片，findAll 广播合并。
+- 新增 `adapters.prod.sharding.ReadWriteSplittingStore`：写主读轮询读写分离。
+- HSQLDB 双库真实集成验证（路由一致性/广播合并/两库分布/改删路由/读轮询游标）。
+- `recordStore` 端口健康探针绑定；默认构建 186 项 / Profile 197 项测试全绿。
