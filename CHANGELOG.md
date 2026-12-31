@@ -194,3 +194,9 @@
 - `ArchitectureRuleInspector` 分层矩阵新增 Control 层；`HyperFlowServer` 新增 `/audit/architecture`（真实模块依赖巡检）、`/adr`（3 条已接受架构决策）、`/knowledge`（运维知识关键字+标签检索）、`/query-plan[?mode=scan]`（主键/全表扫描计划分析）端点。
 - JaCoCo 行覆盖率门禁 40% → 70%（实测各模块 75.0%~100.0%）。
 - `HyperFlowServerTest` 新增 1 项端点测试；默认构建 176 项 / Profile 180 项测试全绿。
+
+## 补齐阶段 J（2026-12-31 · domain 覆盖率补测）
+
+- CI 实测 `framework-domain` 单模块行覆盖率 53.8%，低于 70% 门禁；新增 5 项 domain 测试（Entity equals/hashCode/null 守卫、Order 空值守卫、Result 自定义消息、BizException 双构造器、BizContext 空属性）提升至 98.1%。
+- 覆盖率测量口径修正：单模块门禁只统计本模块测试覆盖，本地改用 ASCII 路径 `-Djacoco.destFile/-Djacoco.dataFile` 单模块实测。
+- 默认构建 181 项 / Profile 185 项测试全绿。
