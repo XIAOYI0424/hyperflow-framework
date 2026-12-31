@@ -60,4 +60,31 @@ class HyperFlowServerTest {
             second.close();
         }
     }
+
+    @Test
+    void complianceAndTuningEndpointsExposeGovernanceTools(@TempDir Path dataDir) throws Exception {
+        HyperFlowServer.Running running = HyperFlowServer.start(0, dataDir);
+        try {
+            String base = "http://127.0.0.1:" + running.port();
+            HttpClient client = HttpClient.newHttpClient();
+            client.send(HttpRequest.newBuilder(URI.create(base + "/api/t_order"))
+                    .header("X-Tenant-Id", "t1").header("X-User-Id", "alice")
+                    .header("X-Data-Perm", "self").header("X-Column-Perm", "all")
+                    .GET().build(), HttpResponse.BodyHandlers.ofString());
+
+            HttpResponse<String> compliance = client.send(HttpRequest.newBuilder(URI.create(base + "/compliance"))
+                    .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, compliance.statusCode());
+            assertTrue(compliance.body().contains("\"compliant\":true"), compliance.body());
+            assertTrue(compliance.body().contains("secretScanClean"));
+
+            HttpResponse<String> tuning = client.send(HttpRequest.newBuilder(URI.create(base + "/tuning"))
+                    .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, tuning.statusCode());
+            assertTrue(tuning.body().contains("\"action\""), tuning.body());
+            assertTrue(tuning.body().contains("\"predictedQps\""), tuning.body());
+        } finally {
+            running.close();
+        }
+    }
 }

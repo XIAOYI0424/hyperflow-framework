@@ -1,6 +1,7 @@
 package io.github.xiaoyi0424.hyperflow.adapters.http;
 
 import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import io.github.xiaoyi0424.hyperflow.action.crud.CrudEngine;
 import io.github.xiaoyi0424.hyperflow.control.finops.ResourceQuotaManager;
@@ -44,6 +45,7 @@ public final class CrudHttpAdapter {
     private AccessDecisionEngine accessControl;
     private ResourceQuotaManager quotaManager;
     private UsageMeter usageMeter;
+    private final Map<String, HttpHandler> extraEndpoints = new java.util.LinkedHashMap<>();
 
     public CrudHttpAdapter(ExecutionPlanStore planStore, CrudEngine crudEngine,
                            List<StabilityStage> stages) {
@@ -77,11 +79,20 @@ public final class CrudHttpAdapter {
         return this;
     }
 
+    /** 注册额外治理/运维端点（如 /compliance、/tuning），随服务启动暴露。 */
+    public CrudHttpAdapter withEndpoint(String path, HttpHandler handler) {
+        extraEndpoints.put(path, handler);
+        return this;
+    }
+
     public HttpServer start(int port) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
         server.createContext("/api/", this::handleApi);
         server.createContext("/openapi.json", this::handleOpenApi);
         server.createContext("/metrics", this::handleMetrics);
+        for (Map.Entry<String, HttpHandler> entry : extraEndpoints.entrySet()) {
+            server.createContext(entry.getKey(), entry.getValue());
+        }
         server.start();
         return server;
     }

@@ -173,3 +173,10 @@
 - 新增 `JdbcRecordStoreTest`（2 项）：跨 DataSource 持久化与类型往返、重复 ID 拒绝、CrudEngine 全流程走 JDBC。
 - 默认构建 171 项 / Profile 175 项测试全绿。
 - 备注：HSQLDB 仅 test 作用域，不进入默认构建 compile 依赖；生产数据库驱动由宿主提供。
+
+## 补齐阶段 G（2026-12-31 · 覆盖率门禁提升与治理工具接入）
+
+- `CrudHttpAdapter` 新增 `withEndpoint` 支持注册额外治理端点。
+- `HyperFlowServer` 新增 `/compliance`（`ComplianceAuditChecklist` 实时报告 + `SecretScanner` 环境自检）与 `/tuning`（`AdaptiveRateTuner` 建议 + `CapacityForecaster` 容量预测）端点，接入 MetricsRegistry 真实快照。
+- JaCoCo 行覆盖率门禁由 30% 提升至 40%（Ubuntu CI 实测）。
+- `HyperFlowServerTest` 新增 1 项端点测试；默认构建 172 项 / Profile 176 项测试全绿。
