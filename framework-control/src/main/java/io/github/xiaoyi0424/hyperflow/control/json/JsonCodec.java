@@ -1,5 +1,6 @@
 package io.github.xiaoyi0424.hyperflow.control.json;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -68,6 +69,8 @@ public final class JsonCodec {
                 }
             }
             sb.append('"');
+        } else if (value instanceof BigDecimal bd) {
+            sb.append(bd.toPlainString());
         } else if (value instanceof Number || value instanceof Boolean) {
             sb.append(value);
         } else if (value instanceof Map<?, ?> map) {
@@ -251,7 +254,7 @@ public final class JsonCodec {
                 throw new IllegalArgumentException("Invalid number at " + start);
             }
             if (token.contains(".") || token.contains("e") || token.contains("E")) {
-                return Double.parseDouble(token);
+                return new BigDecimal(token);
             }
             return Long.parseLong(token);
         }

@@ -4,6 +4,7 @@ import io.github.xiaoyi0424.hyperflow.control.json.JsonCodec;
 import io.github.xiaoyi0424.hyperflow.spi.auth.Identity;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -11,6 +12,7 @@ import java.security.KeyPairGenerator;
 import java.security.Signature;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -31,7 +33,7 @@ class StageEJsonAndJwksTest {
         assertEquals(Boolean.TRUE, b.get(0));
         assertNull(b.get(1));
         assertEquals("x\ny", b.get(2));
-        assertEquals(2.5, b.get(3));
+        assertEquals(new BigDecimal("2.5"), b.get(3));
         assertEquals("quote \" and slash \\", ((Map<?, ?>) parsed.get("c")).get("d"));
         assertEquals(-12L, parsed.get("n"));
 

@@ -57,12 +57,14 @@ class JdbcRecordStoreTest {
         Map<String, Object> r1 = reopened.findById("t_order", "1").orElseThrow();
         assertEquals(1L, r1.get("id"));
         assertEquals("t1", r1.get("tenant_id"));
-        assertEquals(99.5, r1.get("amount"));
+        assertEquals(0, new java.math.BigDecimal("99.5")
+                .compareTo(new java.math.BigDecimal(String.valueOf(r1.get("amount")))),
+                "BigDecimal 精确比较（JsonCodec 返回 BigDecimal）");
         assertEquals(true, r1.get("paid"));
         assertEquals("含\t制表符;逗号,与\"引号", r1.get("note"));
 
         reopened.update("t_order", "1", Map.of("id", 1L, "amount", 42.0));
-        assertEquals(42.0, reopened.findById("t_order", "1").orElseThrow().get("amount"));
+        assertEquals(0, new java.math.BigDecimal("42.0").compareTo(new java.math.BigDecimal(String.valueOf(reopened.findById("t_order", "1").orElseThrow().get("amount")))));
         reopened.delete("t_order", "2");
         assertTrue(reopened.findById("t_order", "2").isEmpty());
     }

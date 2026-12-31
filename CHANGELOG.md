@@ -238,3 +238,9 @@
 - 生产模式 7 步装配：分片存储 → Redis RESP → Nacos → HTTP 事件 → ShenYu → 8 探针绑定 → fail-closed 门禁 → 启动 HTTP + 注册路由。
 - 新增 `ProdHyperFlowServerStartupTest`(3 项：全端口就绪+分片 CRUD+ShenYu 注册 / Redis 宕机拒绝启动 / 空分片 fail-fast)。
 - 默认构建 186 项 / Profile 202 项测试全绿。
+
+## 补齐阶段 O（2026-12-31 · 认证门面统一与 JSON BigDecimal）
+
+- 新增 `adapters.auth.UnifiedTokenVerifier`：按 JWT 头部 alg 自动路由到 HS256 或 RS256 校验器。
+- `JsonCodec` 小数解析改为 BigDecimal，write 支持 BigDecimal.toPlainString()。
+- 默认构建 188 项 / Profile 207 项测试全绿。
