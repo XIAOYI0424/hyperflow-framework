@@ -54,52 +54,8 @@ public final class OpenApiGenerator {
         };
     }
 
-    /** 极简 JSON 序列化（仅用于 MVP 输出，避免引入第三方 JSON 库）。 */
+    /** JSON 序列化：统一委托给 control.json.JsonCodec（支持嵌套/完整转义）。 */
     public static String toJson(Object value) {
-        StringBuilder sb = new StringBuilder();
-        write(value, sb);
-        return sb.toString();
-    }
-
-    @SuppressWarnings("unchecked")
-    private static void write(Object value, StringBuilder sb) {
-        if (value == null) {
-            sb.append("null");
-        } else if (value instanceof String s) {
-            sb.append('"').append(escape(s)).append('"');
-        } else if (value instanceof Number || value instanceof Boolean) {
-            sb.append(value);
-        } else if (value instanceof Map<?, ?> map) {
-            sb.append('{');
-            boolean first = true;
-            for (Map.Entry<?, ?> e : map.entrySet()) {
-                if (!first) {
-                    sb.append(',');
-                }
-                first = false;
-                write(String.valueOf(e.getKey()), sb);
-                sb.append(':');
-                write(e.getValue(), sb);
-            }
-            sb.append('}');
-        } else if (value instanceof Iterable<?> it) {
-            sb.append('[');
-            List<Object> items = new ArrayList<>();
-            it.forEach(items::add);
-            for (int i = 0; i < items.size(); i++) {
-                if (i > 0) {
-                    sb.append(',');
-                }
-                write(items.get(i), sb);
-            }
-            sb.append(']');
-        } else {
-            write(String.valueOf(value), sb);
-        }
-    }
-
-    private static String escape(String s) {
-        return s.replace("\\", "\\\\").replace("\"", "\\\"")
-                .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+        return io.github.xiaoyi0424.hyperflow.control.json.JsonCodec.write(value);
     }
 }

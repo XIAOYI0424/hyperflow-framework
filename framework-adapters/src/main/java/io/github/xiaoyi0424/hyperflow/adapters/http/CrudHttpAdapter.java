@@ -182,7 +182,7 @@ public final class CrudHttpAdapter {
                 respond(exchange, 200, OpenApiGenerator.toJson(body));
             } else if (parts.length == 3 && "POST".equals(method)) {
                 String payload = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-                Map<String, Object> parsed = parseSimpleJson(payload);
+                Map<String, Object> parsed = io.github.xiaoyi0424.hyperflow.control.json.JsonCodec.parseObject(payload);
                 Object body = pipeline.execute(new CrudCommand(), ctx,
                         (c, x) -> crudEngine.create(plan, parsed, x));
                 respond(exchange, 201, OpenApiGenerator.toJson(body));
@@ -253,47 +253,6 @@ public final class CrudHttpAdapter {
                 traceId == null ? "" : traceId,
                 exchange.getRequestHeaders().getFirst("X-Request-Id"),
                 attrs);
-    }
-
-    /** 极简 JSON 对象解析（扁平键值，MVP 用；后续替换为 Jackson）。 */
-    private static Map<String, Object> parseSimpleJson(String json) {
-        Map<String, Object> map = new java.util.LinkedHashMap<>();
-        String s = json.trim();
-        if (!s.startsWith("{") || !s.endsWith("}")) {
-            throw new IllegalArgumentException("Expected JSON object");
-        }
-        String inner = s.substring(1, s.length() - 1).trim();
-        if (inner.isEmpty()) {
-            return map;
-        }
-        for (String pair : inner.split(",")) {
-            int idx = pair.indexOf(':');
-            if (idx < 0) {
-                continue;
-            }
-            String key = pair.substring(0, idx).trim().replace("\"", "");
-            String val = pair.substring(idx + 1).trim();
-            map.put(key, parseValue(val));
-        }
-        return map;
-    }
-
-    private static Object parseValue(String val) {
-        if (val.startsWith("\"") && val.endsWith("\"")) {
-            return val.substring(1, val.length() - 1);
-        }
-        if ("true".equals(val) || "false".equals(val)) {
-            return Boolean.parseBoolean(val);
-        }
-        try {
-            return Long.parseLong(val);
-        } catch (NumberFormatException ignored) {
-            try {
-                return Double.parseDouble(val);
-            } catch (NumberFormatException e) {
-                return val;
-            }
-        }
     }
 
     private static void respond(HttpExchange exchange, int status, String body) throws IOException {

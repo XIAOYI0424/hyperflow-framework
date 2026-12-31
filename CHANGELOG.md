@@ -159,3 +159,9 @@
 - 新增 `scripts/check-test-counts.sh` 与 CI 步骤：校验 README 声明的测试数与默认构建 surefire 报告一致，不一致即 CI 失败。
 - 根 `pom.xml` 接入 `jacoco-maven-plugin 0.8.12`（prepare-agent/report/check，BUNDLE 行覆盖率 >= 30%）；受本地 Windows 中文路径编码影响本地无数据，门禁由 Ubuntu CI 实测验证。
 - 默认构建 167 项 / Profile 171 项测试全绿。
+
+## 补齐阶段 E（2026-12-31 · 可靠 JSON 与 JWKS 认证）
+
+- 新增 `control.json.JsonCodec`：纯 JDK 完整 JSON 解析/序列化（嵌套对象/数组、完整转义、Long/Double/Boolean/null），`CrudHttpAdapter` 改用该解析并删除手写扁平解析，`OpenApiGenerator.toJson` 委托序列化。
+- 新增 `adapters.auth.JwksTokenVerifier`：纯 JDK RS256 JWT 校验（解析 JWKS RSA 公钥、校验 alg/kid/SHA256withRSA 签名/exp，提取 sub/tenant/roles/perms），实现 `TokenVerifier` SPI，可与 `HeaderTokenVerifier` 组合。
+- 新增 `StageEJsonAndJwksTest`（2 项）；默认构建 169 项 / Profile 173 项测试全绿。
