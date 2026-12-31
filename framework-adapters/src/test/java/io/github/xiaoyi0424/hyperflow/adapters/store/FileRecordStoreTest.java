@@ -4,8 +4,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -51,5 +57,43 @@ class FileRecordStoreTest {
         assertThrows(IllegalArgumentException.class,
                 () -> store.update("t_order", "missing", Map.of("id", 1L)));
         assertTrue(store.findAll("t_order").isEmpty());
+    }
+
+    @Test
+    void concurrentInsertsAreAllPersistedWithoutLoss(@TempDir Path dir) throws Exception {
+        FileRecordStore store = new FileRecordStore(dir);
+        int threads = 8;
+        int perThread = 50;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> futures = new ArrayList<>();
+        try {
+            for (int t = 0; t < threads; t++) {
+                int tid = t;
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    for (int i = 0; i < perThread; i++) {
+                        long id = tid * 1000L + i;
+                        store.insert("t_order", String.valueOf(id),
+                                Map.of("id", id, "tenant_id", "t" + tid, "amount", (double) i));
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();
+            pool.shutdown();
+            assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS));
+            for (Future<?> f : futures) {
+                f.get();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        FileRecordStore reloaded = new FileRecordStore(dir);
+        List<Map<String, Object>> all = reloaded.findAll("t_order");
+        assertEquals(threads * perThread, all.size(), "并发写入不丢记录");
+        long distinctIds = all.stream().map(m -> m.get("id")).distinct().count();
+        assertEquals(threads * perThread, distinctIds);
     }
 }

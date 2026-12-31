@@ -180,3 +180,11 @@
 - `HyperFlowServer` 新增 `/compliance`（`ComplianceAuditChecklist` 实时报告 + `SecretScanner` 环境自检）与 `/tuning`（`AdaptiveRateTuner` 建议 + `CapacityForecaster` 容量预测）端点，接入 MetricsRegistry 真实快照。
 - JaCoCo 行覆盖率门禁由 30% 提升至 40%（Ubuntu CI 实测）。
 - `HyperFlowServerTest` 新增 1 项端点测试；默认构建 172 项 / Profile 176 项测试全绿。
+
+## 补齐阶段 H（2026-12-31 · SpotBugs 静态门禁与并发加固）
+
+- 根 `pom.xml` 接入 `spotbugs-maven-plugin 4.8.6.6`（`verify` 阶段 `check`，`effort=Max`、`threshold=High`、`failOnError=true`），本地 9 个含代码模块均 0 高危缺陷。
+- `CrudHttpAdapter` 为 HttpServer 配置 8 线程守护线程池，支持并发请求处理。
+- 新增 3 项并发测试：FileRecordStore（8×50=400 并发写入不丢）、JdbcRecordStore（4×25=100 并发 SQL 写入不丢）、HyperFlowServer（8×10=80 并发 HTTP 创建全部 201 且记录数一致）。
+- 并发测试暴露 HSQLDB `shutdown=true` 在并发连接开关时的锁竞争问题，已记录并规避（并发场景不启用、结束显式 SHUTDOWN）。
+- 默认构建 175 项 / Profile 179 项测试全绿。

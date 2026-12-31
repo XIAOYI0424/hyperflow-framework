@@ -8,6 +8,13 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -83,6 +90,65 @@ class HyperFlowServerTest {
             assertEquals(200, tuning.statusCode());
             assertTrue(tuning.body().contains("\"action\""), tuning.body());
             assertTrue(tuning.body().contains("\"predictedQps\""), tuning.body());
+        } finally {
+            running.close();
+        }
+    }
+
+    @Test
+    void concurrentHttpRequestsAreHandledSafely(@TempDir Path dataDir) throws Exception {
+        HyperFlowServer.Running running = HyperFlowServer.start(0, dataDir);
+        try {
+            String base = "http://127.0.0.1:" + running.port();
+            HttpClient client = HttpClient.newHttpClient();
+            int threads = 8;
+            int perThread = 10;
+            ExecutorService pool = Executors.newFixedThreadPool(threads);
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<Integer>> futures = new ArrayList<>();
+            try {
+                for (int t = 0; t < threads; t++) {
+                    int tid = t;
+                    futures.add(pool.submit(() -> {
+                        start.await();
+                        int created = 0;
+                        for (int i = 0; i < perThread; i++) {
+                            long id = 1000L + tid * 100L + i;
+                            HttpResponse<String> response = client.send(
+                                    HttpRequest.newBuilder(URI.create(base + "/api/t_order"))
+                                            .header("Content-Type", "application/json")
+                                            .header("X-Tenant-Id", "t1").header("X-User-Id", "alice")
+                                            .header("X-Data-Perm", "self").header("X-Column-Perm", "all")
+                                            .POST(HttpRequest.BodyPublishers.ofString(
+                                                    "{\"id\":" + id + ",\"owner_user_id\":\"alice\",\"amount\":" + i + "}"))
+                                            .build(), HttpResponse.BodyHandlers.ofString());
+                            if (response.statusCode() == 201) {
+                                created++;
+                            }
+                        }
+                        return created;
+                    }));
+                }
+                start.countDown();
+                pool.shutdown();
+                assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS));
+                int total = 0;
+                for (Future<Integer> f : futures) {
+                    total += f.get();
+                }
+                assertEquals(threads * perThread, total, "并发创建全部成功");
+
+                HttpResponse<String> list = client.send(
+                        HttpRequest.newBuilder(URI.create(base + "/api/t_order"))
+                                .header("X-Tenant-Id", "t1").header("X-User-Id", "alice")
+                                .header("X-Data-Perm", "self").header("X-Column-Perm", "all")
+                                .GET().build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, list.statusCode());
+                int records = list.body().split("\"id\":", -1).length - 1;
+                assertEquals(threads * perThread, records, "并发写入无丢失");
+            } finally {
+                pool.shutdownNow();
+            }
         } finally {
             running.close();
         }

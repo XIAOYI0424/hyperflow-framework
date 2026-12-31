@@ -93,6 +93,11 @@ public final class CrudHttpAdapter {
         for (Map.Entry<String, HttpHandler> entry : extraEndpoints.entrySet()) {
             server.createContext(entry.getKey(), entry.getValue());
         }
+        server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(8, r -> {
+            Thread t = new Thread(r, "hyperflow-http");
+            t.setDaemon(true);
+            return t;
+        }));
         server.start();
         return server;
     }

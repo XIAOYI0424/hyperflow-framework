@@ -12,8 +12,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -81,5 +89,52 @@ class JdbcRecordStoreTest {
         assertTrue(engine.list(plan, ctx).isEmpty());
         assertThrows(IllegalArgumentException.class,
                 () -> store.update("t_order", "missing", Map.of("id", 1L)));
+    }
+
+    @Test
+    void concurrentInsertsThroughJdbcDoNotLoseRecords(@TempDir Path dir) throws Exception {
+        // 并发场景下不启用 shutdown=true，避免最后一个连接关闭触发库 closing 与下一个连接 opening 竞争
+        String url = "jdbc:hsqldb:file:" + dir.resolve("hfdb_concurrent").toAbsolutePath()
+                .toString().replace('\\', '/');
+        JdbcRecordStore store = new JdbcRecordStore(dataSource(url));
+        int threads = 4;
+        int perThread = 25;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> futures = new ArrayList<>();
+        try {
+            for (int t = 0; t < threads; t++) {
+                int tid = t;
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    for (int i = 0; i < perThread; i++) {
+                        long id = tid * 1000L + i;
+                        store.insert("t_order", String.valueOf(id),
+                                Map.of("id", id, "tenant_id", "t" + tid, "amount", (double) i));
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();
+            pool.shutdown();
+            assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS));
+            for (Future<?> f : futures) {
+                f.get();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        JdbcRecordStore reopened = new JdbcRecordStore(dataSource(url));
+        assertEquals(threads * perThread, reopened.findAll("t_order").size());
+        shutdown(url);
+    }
+
+    private static void shutdown(String url) {
+        try (Connection connection = dataSource(url).getConnection();
+             Statement statement = connection.createStatement()) {
+            statement.execute("SHUTDOWN");
+        } catch (Exception ignored) {
+            // 测试清理：确保 HSQLDB 文件锁释放，允许 JUnit 清理临时目录
+        }
     }
 }
