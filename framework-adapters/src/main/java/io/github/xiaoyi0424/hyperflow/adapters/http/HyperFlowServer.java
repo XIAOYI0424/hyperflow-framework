@@ -58,14 +58,21 @@ public final class HyperFlowServer {
     public static final class Running implements AutoCloseable {
         private final HttpServer server;
         private final int port;
+        private final CrudHttpAdapter adapter;
 
-        private Running(HttpServer server, int port) {
+        private Running(HttpServer server, CrudHttpAdapter adapter, int port) {
             this.server = server;
+            this.adapter = adapter;
             this.port = port;
         }
 
         public int port() {
             return port;
+        }
+
+        /** 暴露 CRUD 适配器，供宿主/生产模式追加路由注册与端点。 */
+        public CrudHttpAdapter adapter() {
+            return adapter;
         }
 
         @Override
@@ -88,8 +95,13 @@ public final class HyperFlowServer {
 
     /** 启动服务；port=0 表示随机端口。 */
     public static Running start(int port, Path dataDir) throws IOException {
+        return start(port, new FileRecordStore(dataDir), "file");
+    }
+
+    /** 启动服务（注入存储）：支持生产模式注入分片/JDBC 等存储实现，storeLabel 用于运维标记。 */
+    public static Running start(int port, io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort store,
+                                String storeLabel) throws IOException {
         ExecutionPlan plan = new ModelCompiler().compile(orderModel());
-        FileRecordStore store = new FileRecordStore(dataDir);
         DataMaskingPolicy masker = new DataMaskingPolicy(
                 Map.of("internal_note", DataMaskingPolicy.DataLevel.SECRET));
         CrudEngine engine = new CrudEngine(store, new AttributePermissionProvider(), masker);
@@ -217,7 +229,7 @@ public final class HyperFlowServer {
         });
         adapter.register(plan);
         HttpServer server = adapter.start(port);
-        return new Running(server, server.getAddress().getPort());
+        return new Running(server, adapter, server.getAddress().getPort());
     }
 
     private static boolean scanEnvironment(SecretScanner scanner) {

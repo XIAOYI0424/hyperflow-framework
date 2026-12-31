@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 测试用最小 RESP 服务器：实现 PING/SET/SETEX/GET/DEL 命令的真实 RESP2 协议，
  * 用于在不依赖真实 Redis 进程的情况下验证客户端与适配器。
  */
-final class FakeRespServer implements AutoCloseable {
+public final class FakeRespServer implements AutoCloseable {
     private final ServerSocket serverSocket;
     private final ExecutorService pool = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "fake-resp");
@@ -37,11 +37,11 @@ final class FakeRespServer implements AutoCloseable {
         acceptor.start();
     }
 
-    static FakeRespServer start() throws IOException {
+    public static FakeRespServer start() throws IOException {
         return new FakeRespServer(new ServerSocket(0));
     }
 
-    int port() {
+    public int port() {
         return serverSocket.getLocalPort();
     }
 

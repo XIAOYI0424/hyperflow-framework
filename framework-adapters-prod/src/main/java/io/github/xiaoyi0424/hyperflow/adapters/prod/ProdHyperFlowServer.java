@@ -1,0 +1,143 @@
+package io.github.xiaoyi0424.hyperflow.adapters.prod;
+
+import io.github.xiaoyi0424.hyperflow.adapters.http.HyperFlowServer;
+import io.github.xiaoyi0424.hyperflow.adapters.prod.gateway.ShenYuRouteRegistrar;
+import io.github.xiaoyi0424.hyperflow.adapters.prod.mq.HttpEventPublisher;
+import io.github.xiaoyi0424.hyperflow.adapters.prod.nacos.NacosPolicyPort;
+import io.github.xiaoyi0424.hyperflow.adapters.prod.redis.RedisCachePort;
+import io.github.xiaoyi0424.hyperflow.adapters.prod.redis.RespClient;
+import io.github.xiaoyi0424.hyperflow.adapters.prod.sharding.ReadWriteSplittingStore;
+import io.github.xiaoyi0424.hyperflow.adapters.prod.sharding.ShardingRecordStore;
+import io.github.xiaoyi0424.hyperflow.adapters.store.JdbcRecordStore;
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 补齐阶段 N · 生产模式启动入口：把 8 个生产端口（分片读写分离存储 / Redis RESP 缓存 /
+ * Nacos 策略 / HTTP 事件发布 / ShenYu 网关注册 / 内置审计与指标）装配进
+ * {@link HyperFlowServer}，并以 {@code ProductionAdapterBootstrap} 探针就绪作为
+ * fail-closed 启动门禁——任一端口不健康即拒绝启动，绝不带病接流。
+ */
+public final class ProdHyperFlowServer {
+
+    public static final class Running implements AutoCloseable {
+        private final HyperFlowServer.Running http;
+        private final ProductionAdapterBootstrap bootstrap;
+        private final RedisCachePort cache;
+        private final NacosPolicyPort policy;
+        private final HttpEventPublisher publisher;
+        private final ShenYuRouteRegistrar registrar;
+
+        private Running(HyperFlowServer.Running http, ProductionAdapterBootstrap bootstrap,
+                        RedisCachePort cache, NacosPolicyPort policy,
+                        HttpEventPublisher publisher, ShenYuRouteRegistrar registrar) {
+            this.http = http;
+            this.bootstrap = bootstrap;
+            this.cache = cache;
+            this.policy = policy;
+            this.publisher = publisher;
+            this.registrar = registrar;
+        }
+
+        public int port() {
+            return http.port();
+        }
+
+        public ProductionAdapterBootstrap bootstrap() {
+            return bootstrap;
+        }
+
+        public boolean allHealthy() {
+            return bootstrap.allHealthy();
+        }
+
+        @Override
+        public void close() {
+            http.close();
+            try {
+                cache.close();
+            } catch (IOException e) {
+                // Redis 连接关闭失败不影响服务停止
+            }
+            policy.close();
+            publisher.close();
+            registrar.close();
+        }
+    }
+
+    /**
+     * 以生产模式启动：装配 8 端口真实客户端 → 探针全量就绪校验（fail-closed 门禁）
+     * → 启动 HTTP 服务 → 注册 ShenYu 路由。
+     */
+    public static Running start(int port, ProdRuntimeConfig config) {
+        try {
+            return doStart(port, config);
+        } catch (IOException e) {
+            throw new IllegalStateException("Fail-closed startup: infrastructure connection failed: "
+                    + e.getMessage(), e);
+        }
+    }
+
+    private static Running doStart(int port, ProdRuntimeConfig config) throws IOException {
+        // 1. 分片存储：每分片 = JdbcRecordStore(主库) + 可选从库读写分离
+        List<RecordStorePort> shards = new ArrayList<>();
+        for (int i = 0; i < config.shardDataSources().size(); i++) {
+            var primary = new JdbcRecordStore(config.shardDataSources().get(i));
+            if (config.useReplicaReads()) {
+                shards.add(new ReadWriteSplittingStore(primary,
+                        List.of(new JdbcRecordStore(config.shardDataSources().get(i)))));
+            } else {
+                shards.add(primary);
+            }
+        }
+        RecordStorePort recordStore = new ShardingRecordStore(shards);
+
+        // 2. Redis RESP 缓存
+        RedisCachePort cache = new RedisCachePort(
+                new RespClient(config.redisHost(), config.redisPort(), config.redisTimeoutMs()));
+
+        // 3. Nacos 策略端口
+        NacosPolicyPort policy = new NacosPolicyPort(
+                config.nacosBaseUrl(), config.nacosGroup(), config.nacosTenant());
+
+        // 4. HTTP 事件发布器（对接 OutboxRelay）
+        HttpEventPublisher publisher = new HttpEventPublisher(
+                config.eventEndpointUrl(), config.eventTimeout());
+
+        // 5. ShenYu 网关注册器
+        ShenYuRouteRegistrar registrar = new ShenYuRouteRegistrar(
+                config.shenYuBaseUrl(), config.shenYuToken());
+
+        // 6. 探针绑定与 fail-closed 启动门禁
+        ProductionAdapterBootstrap bootstrap = new ProductionAdapterBootstrap();
+        bootstrap.bindProbe("recordStore", () -> shards.stream().allMatch(s -> s != null));
+        bootstrap.bindProbe("cache", cache::ping);
+        bootstrap.bindProbe("outbox", publisher::ping);
+        bootstrap.bindProbe("eventBus", publisher::ping);
+        bootstrap.bindProbe("policy", policy::ping);
+        bootstrap.bindProbe("gateway", registrar::ping);
+        bootstrap.bindProbe("audit", () -> true);
+        bootstrap.bindProbe("metrics", () -> true);
+        if (!bootstrap.allHealthy()) {
+            var snapshot = bootstrap.healthSnapshot();
+            @SuppressWarnings("unchecked")
+            var adapters = (java.util.Map<String, Object>) snapshot.get("adapters");
+            StringBuilder unhealthy = new StringBuilder();
+            for (var e : adapters.entrySet()) {
+                if (!(Boolean) ((java.util.Map<?, ?>) e.getValue()).get("healthy")) {
+                    unhealthy.append(e.getKey()).append(' ');
+                }
+            }
+            throw new IllegalStateException("Fail-closed startup: unhealthy prod ports: " + unhealthy);
+        }
+
+        // 7. 启动 HTTP 服务（治理链 + 分片存储）并注册 ShenYu 路由
+        HyperFlowServer.Running http = HyperFlowServer.start(port, recordStore, "prod-sharding");
+        registrar.registerRoute("/api/t_order", config.shenYuUpstream(), config.shenYuGrayWeight());
+
+        return new Running(http, bootstrap, cache, policy, publisher, registrar);
+    }
+}

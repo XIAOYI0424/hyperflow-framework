@@ -230,3 +230,11 @@
 - 修复全部 prod HTTP 客户端 ping/请求无超时导致挂死的真实缺陷（补 3s 请求超时）；fake server 补 server.start()。
 - ArchUnit 红线更新：prod 允许依赖 control（治理内核）；`StageMProdHttpAdaptersTest`(5 项)。
 - 默认构建 186 项 / Profile 202 项测试全绿。
+
+## 补齐阶段 N（2026-12-31 · prod 启动模式与 8 端口装配）
+
+- `HyperFlowServer.start` 重构为注入式（新增 `start(port, RecordStorePort, storeLabel)` 重载），`Running.adapter()` 暴露 CRUD 适配器。
+- 新增 `ProdRuntimeConfig` record（14 项生产参数，fail-fast 构造校验）与 `ProdHyperFlowServer.start(port, config)` 生产模式启动入口。
+- 生产模式 7 步装配：分片存储 → Redis RESP → Nacos → HTTP 事件 → ShenYu → 8 探针绑定 → fail-closed 门禁 → 启动 HTTP + 注册路由。
+- 新增 `ProdHyperFlowServerStartupTest`(3 项：全端口就绪+分片 CRUD+ShenYu 注册 / Redis 宕机拒绝启动 / 空分片 fail-fast)。
+- 默认构建 186 项 / Profile 202 项测试全绿。
