@@ -69,3 +69,12 @@
 - 新增 `ComplianceReporter`：治理合规报告聚合归档。
 - 默认构建 122 项 / Profile 126 项测试全绿，详见 `逻辑文档/20261231_阶段9测试验证报告.md`；设计见 `逻辑文档/20261231_阶段9_发布自动化与弹性治理闭环设计.md`。
 - 2026-12-31 复核：双构建 122/126 全绿，治理红线无回退；阶段 10 设计与内核启动。
+
+## v6.0（阶段 10 · 可观测深化与韧性治理，2026-12-31）
+
+- 新增 `TraceRecorder`：traceId 贯通、span 父子关系、耗时与错误状态记录、按 traceId 聚合与结构化导出。
+- 新增 `PrometheusTextExporter`：把 `MetricsRegistry` 快照渲染为 Prometheus 文本格式（黄金四指标 + 告警）。
+- 新增 `ShadowTrafficComparator`：灰度前影子流量新旧版本等价性比对与差异率门禁。
+- 新增 `IncidentDrillPlaybook`：应急演练剧本（步骤/负责人/超时/回滚点）执行与结果归档。
+- 新增 `GovernanceHealthScore`：治理健康加权评分与分级（HEALTHY / AT_RISK / CRITICAL）。
+- 默认构建 127 项 / Profile 131 项测试全绿，详见 `逻辑文档/20261231_阶段10测试验证报告.md`；设计见 `逻辑文档/20261231_阶段10_可观测深化与韧性治理设计.md`。

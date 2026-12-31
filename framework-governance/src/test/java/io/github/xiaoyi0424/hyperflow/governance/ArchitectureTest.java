@@ -221,5 +221,6 @@ class ArchitectureTest {
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.slo.ErrorBudgetGate")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.manager.PluginSignatureVerifier")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.slo.CanaryReleaseController")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.observability.TraceRecorder")));
     }
 }
