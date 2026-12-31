@@ -145,3 +145,10 @@
 - 新增 `HyperFlowServer` 可启动服务入口（`start(port, dataDir)` / `main`），自动编译 Order 模型并挂载超时/舱壁/追踪/幂等/审计/脱敏/指标，暴露 `/api/t_order`、`/openapi.json`、`/metrics`。
 - 修复 `AuditStage` 空值导致 `CollectingAuditSink` 抛 NPE 的真实缺陷（null 字段归一化 + 事件 Map 空值容忍）；HTTP 入口增加 500 兜底。
 - 新增 `FileRecordStoreTest`（2 项）与 `HyperFlowServerTest`（1 项，重启数据不丢）；默认 165 项 / Profile 169 项测试全绿。
+
+## 补齐阶段 C（2026-12-31 · adapters 治理拆分）
+
+- 新增 `framework-control` 模块（仅依赖 framework-spi）：迁入 `control.slo` / `control.finops` / `control.security` / `control.release` / `control.architecture` / `control.governance` / `control.chaos` / `control.observability`（含 MetricsRegistry），主代码 40 类 + 测试 9 类。
+- `framework-adapters` 收敛为 I/O 适配（auth/cache/config/eventbus/gateway/http/id/mcp/observability/outbox/production/shutdown/store/tenant），包数 22 → 14。
+- ArchUnit 新增 `Control` 层红线（仅访问 SPI/Domain），`Adapters` 允许访问 `Control`，SPI/Plugins 禁止依赖 `Control`；更新模块扫描断言。
+- 双构建不回归：默认 165 项 / Profile 169 项测试全绿。

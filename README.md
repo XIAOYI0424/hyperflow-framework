@@ -27,6 +27,7 @@
 | `framework-domain` | 纯领域模型、命令、上下文、端口接口、统一结果/异常 | 零第三方依赖 |
 | `framework-spi` | `BusinessHandler`、`StabilityStage` 等全部扩展点 | 仅依赖 domain |
 | `framework-stability` | 稳定性管道装配器与 P0~P2 阶段实现 | 依赖 spi/domain |
+| `framework-control` | 治理内核：SLO 错误预算/成本配额/安全合规/发布编排/架构知识/数据治理（阶段 8~15 迁入，纯 JDK） | 依赖 spi/domain |
 | `framework-metadata` | 元数据编译为版本化 `ExecutionPlan` | 依赖 spi |
 | `framework-action` | 业务动作注册与管道装配 | 依赖 spi/stability |
 | `framework-adapters` | Inbound / Outbound 适配器 | 依赖 spi |
@@ -64,6 +65,7 @@ mvn -B verify
 - [x] **阶段 15 · 成本治理与资源配额闭环（v11.0，纯 JDK 内核已落地）**：用量计量、资源配额硬限制、成本分摊计算、预算预警、成本归属报告 —— 设计见 [`逻辑文档/20261231_阶段15_成本治理与资源配额闭环设计.md`](逻辑文档/20261231_阶段15_成本治理与资源配额闭环设计.md)，验证见 [`逻辑文档/20261231_阶段15测试验证报告.md`](逻辑文档/20261231_阶段15测试验证报告.md)
 - [x] **补齐阶段 A · 治理内核接入主运行时**：SPI `FieldMasker`/`TraceSink` 挂载 CrudEngine 出口脱敏、StabilityPipeline 追踪、HTTP 入口访问决策/配额/指标/追踪与 `/metrics`；`ReleaseCoordinator` 串联发布编排主链路 —— 见 [`逻辑文档/20261231_补齐阶段A_治理内核接入主运行时.md`](逻辑文档/20261231_补齐阶段A_治理内核接入主运行时.md)（162/166 项全绿）
 - [x] **补齐阶段 B · 持久化存储与可启动服务入口**：`FileRecordStore` 文件持久化（重启不丢）+ `HyperFlowServer` 可启动 HTTP 服务（CRUD/OpenAPI/`/metrics`，挂超时/舱壁/幂等/追踪/审计/脱敏）—— 见 [`逻辑文档/20261231_补齐阶段B_持久化存储与可启动服务入口.md`](逻辑文档/20261231_补齐阶段B_持久化存储与可启动服务入口.md)（165/169 项全绿）
+- [x] **补齐阶段 C · adapters 模块治理拆分**：新建 `framework-control` 模块（slo/finops/security/release/architecture/governance/chaos + MetricsRegistry），`framework-adapters` 只保留 I/O 适配；ArchUnit 新增 Control 层红线（仅可访问 SPI/Domain）—— 见 [`逻辑文档/20261231_补齐阶段C_adapters治理拆分.md`](逻辑文档/20261231_补齐阶段C_adapters治理拆分.md)
 
 > 生产级外部中间件实体（ShenYu / Nacos+Sentinel / ShardingSphere / Prometheus+Grafana）与集群级压测、PITR 演练需真实环境；当前内核的 MVP 边界见各阶段报告。
 

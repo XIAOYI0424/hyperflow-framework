@@ -72,6 +72,7 @@ class ArchitectureTest {
                 .should().dependOnClassesThat()
                 .resideInAnyPackage(
                         ROOT + ".stability..",
+                        ROOT + ".control..",
                         ROOT + ".action..",
                         ROOT + ".metadata..",
                         ROOT + ".adapters..",
@@ -89,6 +90,7 @@ class ArchitectureTest {
                 .layer("SPI").definedBy(ROOT + ".spi..")
                 .layer("Stability").definedBy(ROOT + ".stability..")
                 .layer("Metadata").definedBy(ROOT + ".metadata..")
+                .layer("Control").definedBy(ROOT + ".control..")
                 .layer("Action").definedBy(ROOT + ".action..")
                 .layer("Adapters").definedBy(ROOT + ".adapters..")
                 .layer("Plugins").definedBy(ROOT + ".plugins..")
@@ -97,8 +99,9 @@ class ArchitectureTest {
                 .whereLayer("SPI").mayOnlyAccessLayers("Domain")
                 .whereLayer("Stability").mayOnlyAccessLayers("SPI", "Domain")
                 .whereLayer("Metadata").mayOnlyAccessLayers("SPI", "Domain")
+                .whereLayer("Control").mayOnlyAccessLayers("SPI", "Domain")
                 .whereLayer("Action").mayOnlyAccessLayers("SPI", "Domain", "Stability", "Metadata")
-                .whereLayer("Adapters").mayOnlyAccessLayers("SPI", "Domain", "Stability", "Metadata", "Action")
+                .whereLayer("Adapters").mayOnlyAccessLayers("SPI", "Domain", "Stability", "Metadata", "Action", "Control")
                 .whereLayer("Plugins").mayOnlyAccessLayers("SPI", "Domain", "Metadata")
                 .whereLayer("Sample").mayOnlyAccessLayers("SPI", "Domain")
                 .check(productionClasses());
@@ -112,8 +115,9 @@ class ArchitectureTest {
                 .resideInAnyPackage(
                         ROOT + ".adapters..",
                         ROOT + ".stability..",
+                        ROOT + ".control..",
                         ROOT + ".action..")
-                .because("AI/MCP 插件禁止绕过 McpGovernance 直连稳定性/适配器/动作实现");
+                .because("AI/MCP 插件禁止绕过 McpGovernance 直连稳定性/适配器/治理内核/动作实现");
     }
 
     @Test
@@ -218,14 +222,14 @@ class ArchitectureTest {
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.mcp.transport.")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.ai.LlmAiModelAdapter")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.manager.PluginRegistry")));
-        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.slo.ErrorBudgetGate")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".control.slo.ErrorBudgetGate")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.manager.PluginSignatureVerifier")));
-        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.slo.CanaryReleaseController")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".control.slo.CanaryReleaseController")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.observability.TraceRecorder")));
-        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.governance.DataMaskingPolicy")));
-        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.architecture.ArchitectureRuleInspector")));
-        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.release.ReleaseOrchestrator")));
-        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.security.AccessDecisionEngine")));
-        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.finops.ResourceQuotaManager")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".control.governance.DataMaskingPolicy")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".control.architecture.ArchitectureRuleInspector")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".control.release.ReleaseOrchestrator")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".control.security.AccessDecisionEngine")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".control.finops.ResourceQuotaManager")));
     }
 }

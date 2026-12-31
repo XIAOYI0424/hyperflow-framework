@@ -3,7 +3,7 @@ package io.github.xiaoyi0424.hyperflow.governance;
 import io.github.xiaoyi0424.hyperflow.action.ActionRegistry;
 import io.github.xiaoyi0424.hyperflow.action.crud.CrudEngine;
 import io.github.xiaoyi0424.hyperflow.adapters.config.PushConfigCenter;
-import io.github.xiaoyi0424.hyperflow.adapters.observability.MetricsRegistry;
+import io.github.xiaoyi0424.hyperflow.control.observability.MetricsRegistry;
 import io.github.xiaoyi0424.hyperflow.adapters.store.AttributePermissionProvider;
 import io.github.xiaoyi0424.hyperflow.adapters.store.CollectingAuditSink;
 import io.github.xiaoyi0424.hyperflow.adapters.store.InMemoryRecordStore;

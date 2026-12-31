@@ -2,8 +2,8 @@ package io.github.xiaoyi0424.hyperflow.adapters.http;
 
 import com.sun.net.httpserver.HttpServer;
 import io.github.xiaoyi0424.hyperflow.action.crud.CrudEngine;
-import io.github.xiaoyi0424.hyperflow.adapters.governance.DataMaskingPolicy;
-import io.github.xiaoyi0424.hyperflow.adapters.observability.MetricsRegistry;
+import io.github.xiaoyi0424.hyperflow.control.governance.DataMaskingPolicy;
+import io.github.xiaoyi0424.hyperflow.control.observability.MetricsRegistry;
 import io.github.xiaoyi0424.hyperflow.adapters.observability.TraceRecorder;
 import io.github.xiaoyi0424.hyperflow.adapters.store.AttributePermissionProvider;
 import io.github.xiaoyi0424.hyperflow.adapters.store.CollectingAuditSink;

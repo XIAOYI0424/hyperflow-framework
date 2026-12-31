@@ -3,6 +3,7 @@ package io.github.xiaoyi0424.hyperflow.adapters.chaos;
 import io.github.xiaoyi0424.hyperflow.action.crud.CrudEngine;
 import io.github.xiaoyi0424.hyperflow.action.crud.PageResult;
 import io.github.xiaoyi0424.hyperflow.adapters.cache.InMemoryCachePort;
+import io.github.xiaoyi0424.hyperflow.control.chaos.FaultInjector;
 import io.github.xiaoyi0424.hyperflow.adapters.outbox.InMemoryOutboxPort;
 import io.github.xiaoyi0424.hyperflow.adapters.store.AttributePermissionProvider;
 import io.github.xiaoyi0424.hyperflow.adapters.store.CollectingAuditSink;
