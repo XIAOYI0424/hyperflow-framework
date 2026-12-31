@@ -7,9 +7,13 @@ import io.github.xiaoyi0424.hyperflow.adapters.observability.TraceRecorder;
 import io.github.xiaoyi0424.hyperflow.adapters.store.AttributePermissionProvider;
 import io.github.xiaoyi0424.hyperflow.adapters.store.CollectingAuditSink;
 import io.github.xiaoyi0424.hyperflow.adapters.store.FileRecordStore;
+import io.github.xiaoyi0424.hyperflow.control.architecture.AdrRegistry;
+import io.github.xiaoyi0424.hyperflow.control.architecture.ArchitectureRuleInspector;
+import io.github.xiaoyi0424.hyperflow.control.architecture.KnowledgeBase;
 import io.github.xiaoyi0424.hyperflow.control.governance.AdaptiveRateTuner;
 import io.github.xiaoyi0424.hyperflow.control.governance.CapacityForecaster;
 import io.github.xiaoyi0424.hyperflow.control.governance.DataMaskingPolicy;
+import io.github.xiaoyi0424.hyperflow.control.governance.QueryPlanAnalyzer;
 import io.github.xiaoyi0424.hyperflow.control.observability.MetricsRegistry;
 import io.github.xiaoyi0424.hyperflow.control.security.ComplianceAuditChecklist;
 import io.github.xiaoyi0424.hyperflow.control.security.SecretScanner;
@@ -36,6 +40,7 @@ import java.nio.file.Paths;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -104,6 +109,35 @@ public final class HyperFlowServer {
         forecaster.recordQps(1.0);
         SecretScanner secretScanner = new SecretScanner();
         boolean secretScanClean = scanEnvironment(secretScanner);
+        ArchitectureRuleInspector architectureInspector = new ArchitectureRuleInspector();
+        List<ArchitectureRuleInspector.Dependency> moduleDependencies = List.of(
+                new ArchitectureRuleInspector.Dependency("framework-spi", "framework-domain"),
+                new ArchitectureRuleInspector.Dependency("framework-stability", "framework-spi"),
+                new ArchitectureRuleInspector.Dependency("framework-control", "framework-spi"),
+                new ArchitectureRuleInspector.Dependency("framework-metadata", "framework-spi"),
+                new ArchitectureRuleInspector.Dependency("framework-action", "framework-stability"),
+                new ArchitectureRuleInspector.Dependency("framework-action", "framework-metadata"),
+                new ArchitectureRuleInspector.Dependency("framework-adapters", "framework-action"),
+                new ArchitectureRuleInspector.Dependency("framework-adapters", "framework-control"),
+                new ArchitectureRuleInspector.Dependency("framework-plugins", "framework-metadata"),
+                new ArchitectureRuleInspector.Dependency("app-sample", "framework-spi"));
+        AdrRegistry adrRegistry = new AdrRegistry();
+        AdrRegistry.Adr adr1 = adrRegistry.propose("解耦铁律", "Domain 零第三方依赖", "全部模块单向依赖内核");
+        adrRegistry.transition(adr1.id(), AdrRegistry.Status.ACCEPTED);
+        AdrRegistry.Adr adr2 = adrRegistry.propose("事务与消息解耦", "Transactional Outbox + Relay",
+                "至少一次投递，消费端幂等");
+        adrRegistry.transition(adr2.id(), AdrRegistry.Status.ACCEPTED);
+        AdrRegistry.Adr adr3 = adrRegistry.propose("治理内核独立模块", "control 层仅依赖 SPI/Domain",
+                "adapters 只保留 I/O 适配");
+        adrRegistry.transition(adr3.id(), AdrRegistry.Status.ACCEPTED);
+        KnowledgeBase knowledge = new KnowledgeBase();
+        knowledge.add("k-redis", "Redis 宕机", "缓存连接超时",
+                "ResilientCache 降级直连 DB 并收紧限流", "观察 P99 与 DB 负载", Set.of("redis", "降级"));
+        knowledge.add("k-mq", "MQ 不可用", "消息发送失败",
+                "Outbox 累积待投，恢复后补投", "Outbox 清零", Set.of("mq", "降级"));
+        knowledge.add("k-meta", "元数据服务不可用", "刷新失败",
+                "沿用本地 ExecutionPlan（Fail-static）", "版本号不变", Set.of("metadata", "降级"));
+        QueryPlanAnalyzer queryPlanAnalyzer = new QueryPlanAnalyzer();
 
         CrudHttpAdapter adapter = new CrudHttpAdapter(new InMemoryExecutionPlanStore(), engine, stages)
                 .withMetrics(metrics)
@@ -146,6 +180,41 @@ public final class HyperFlowServer {
             body.put("capacity", capacity);
             respondJson(exchange, 200, OpenApiGenerator.toJson(body));
         });
+        adapter.withEndpoint("/audit/architecture", exchange -> {
+            Map<String, Object> report = architectureInspector.report(moduleDependencies);
+            respondJson(exchange, 200, OpenApiGenerator.toJson(report));
+        });
+        adapter.withEndpoint("/adr", exchange -> {
+            List<Map<String, Object>> out = new java.util.ArrayList<>();
+            for (AdrRegistry.Adr adr : adrRegistry.all()) {
+                out.add(Map.of("id", adr.id(), "title", adr.title(), "decision", adr.decision(),
+                        "impact", adr.impact(), "status", adr.status().name()));
+            }
+            respondJson(exchange, 200, OpenApiGenerator.toJson(out));
+        });
+        adapter.withEndpoint("/knowledge", exchange -> {
+            Map<String, String> params = queryParams(exchange);
+            String keyword = params.getOrDefault("q", "");
+            Set<String> tags = params.containsKey("tag") ? Set.of(params.get("tag").split(",")) : Set.of();
+            List<KnowledgeBase.Entry> hits = knowledge.search(keyword, tags);
+            List<Map<String, Object>> out = new java.util.ArrayList<>();
+            for (KnowledgeBase.Entry e : hits) {
+                out.add(Map.of("id", e.id(), "title", e.title(), "symptom", e.symptom(),
+                        "remedy", e.remedy(), "verification", e.verification(),
+                        "tags", List.copyOf(e.tags())));
+            }
+            respondJson(exchange, 200, OpenApiGenerator.toJson(out));
+        });
+        adapter.withEndpoint("/query-plan", exchange -> {
+            Map<String, String> params = queryParams(exchange);
+            boolean fullScan = "scan".equals(params.get("mode"));
+            QueryPlanAnalyzer.QueryPlan queryPlan = fullScan
+                    ? new QueryPlanAnalyzer.QueryPlan("select * from t_order where status = ?",
+                            QueryPlanAnalyzer.ScanType.FULL_SCAN, false, 10000, 8000)
+                    : new QueryPlanAnalyzer.QueryPlan("select * from t_order where id = ?",
+                            QueryPlanAnalyzer.ScanType.PRIMARY_KEY_LOOKUP, true, 1, 10);
+            respondJson(exchange, 200, OpenApiGenerator.toJson(queryPlanAnalyzer.explain(queryPlan)));
+        });
         adapter.register(plan);
         HttpServer server = adapter.start(port);
         return new Running(server, server.getAddress().getPort());
@@ -158,6 +227,23 @@ public final class HyperFlowServer {
             }
         }
         return true;
+    }
+
+    private static Map<String, String> queryParams(HttpExchange exchange) {
+        Map<String, String> params = new LinkedHashMap<>();
+        String query = exchange.getRequestURI().getRawQuery();
+        if (query == null || query.isBlank()) {
+            return params;
+        }
+        for (String pair : query.split("&")) {
+            int idx = pair.indexOf('=');
+            if (idx < 0) {
+                continue;
+            }
+            params.put(java.net.URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8),
+                    java.net.URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8));
+        }
+        return params;
     }
 
     private static void respondJson(HttpExchange exchange, int status, String body) throws IOException {

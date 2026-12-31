@@ -21,8 +21,9 @@ public final class ArchitectureRuleInspector {
             "spi", List.of("domain"),
             "stability", List.of("spi", "domain"),
             "metadata", List.of("spi", "domain"),
+            "control", List.of("spi", "domain"),
             "action", List.of("spi", "domain", "stability", "metadata"),
-            "adapters", List.of("spi", "domain", "stability", "metadata", "action"),
+            "adapters", List.of("spi", "domain", "stability", "metadata", "action", "control"),
             "plugins", List.of("spi", "domain", "metadata"),
             "sample", List.of("spi", "domain"));
 

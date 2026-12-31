@@ -188,3 +188,9 @@
 - 新增 3 项并发测试：FileRecordStore（8×50=400 并发写入不丢）、JdbcRecordStore（4×25=100 并发 SQL 写入不丢）、HyperFlowServer（8×10=80 并发 HTTP 创建全部 201 且记录数一致）。
 - 并发测试暴露 HSQLDB `shutdown=true` 在并发连接开关时的锁竞争问题，已记录并规避（并发场景不启用、结束显式 SHUTDOWN）。
 - 默认构建 175 项 / Profile 179 项测试全绿。
+
+## 补齐阶段 I（2026-12-31 · 分析知识工具接入与覆盖率校准）
+
+- `ArchitectureRuleInspector` 分层矩阵新增 Control 层；`HyperFlowServer` 新增 `/audit/architecture`（真实模块依赖巡检）、`/adr`（3 条已接受架构决策）、`/knowledge`（运维知识关键字+标签检索）、`/query-plan[?mode=scan]`（主键/全表扫描计划分析）端点。
+- JaCoCo 行覆盖率门禁 40% → 70%（实测各模块 75.0%~100.0%）。
+- `HyperFlowServerTest` 新增 1 项端点测试；默认构建 176 项 / Profile 180 项测试全绿。

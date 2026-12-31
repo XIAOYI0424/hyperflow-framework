@@ -96,6 +96,50 @@ class HyperFlowServerTest {
     }
 
     @Test
+    void analysisAndKnowledgeEndpointsExposeInspectorAdrKnowledgeQueryPlan(@TempDir Path dataDir) throws Exception {
+        HyperFlowServer.Running running = HyperFlowServer.start(0, dataDir);
+        try {
+            String base = "http://127.0.0.1:" + running.port();
+            HttpClient client = HttpClient.newHttpClient();
+
+            HttpResponse<String> archAudit = client.send(
+                    HttpRequest.newBuilder(URI.create(base + "/audit/architecture"))
+                            .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, archAudit.statusCode());
+            assertTrue(archAudit.body().contains("\"passed\":true"), archAudit.body());
+
+            HttpResponse<String> adr = client.send(HttpRequest.newBuilder(URI.create(base + "/adr"))
+                    .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, adr.statusCode());
+            assertTrue(adr.body().contains("Domain 零第三方依赖"));
+            assertTrue(adr.body().contains("ACCEPTED"));
+
+            HttpResponse<String> knowledge = client.send(
+                    HttpRequest.newBuilder(URI.create(base + "/knowledge?q=redis"))
+                            .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, knowledge.statusCode());
+            assertTrue(knowledge.body().contains("Redis 宕机"));
+            assertFalse(knowledge.body().contains("MQ 不可用"), "关键字检索应过滤");
+
+            HttpResponse<String> pkPlan = client.send(
+                    HttpRequest.newBuilder(URI.create(base + "/query-plan"))
+                            .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, pkPlan.statusCode());
+            assertTrue(pkPlan.body().contains("PRIMARY_KEY_LOOKUP"));
+            assertTrue(pkPlan.body().contains("\"acceptable\":true"));
+
+            HttpResponse<String> scanPlan = client.send(
+                    HttpRequest.newBuilder(URI.create(base + "/query-plan?mode=scan"))
+                            .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, scanPlan.statusCode());
+            assertTrue(scanPlan.body().contains("FULL_SCAN"));
+            assertTrue(scanPlan.body().contains("ADD_INDEX"));
+        } finally {
+            running.close();
+        }
+    }
+
+    @Test
     void concurrentHttpRequestsAreHandledSafely(@TempDir Path dataDir) throws Exception {
         HyperFlowServer.Running running = HyperFlowServer.start(0, dataDir);
         try {
