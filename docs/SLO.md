@@ -38,6 +38,7 @@
 6. 阶段 6 生产适配器红线：外部适配器须声明 `ExternalAdapterDescriptor`（许可白名单 + 端口契约），`AdapterRegistry` 在端口覆盖不全或健康探针异常时 fail-closed，禁止作为就绪实例接流。
 7. 阶段 7 Profile 红线：可选 `framework-adapters-prod` 仅由 `-Pprod-adapters` 激活；核心模块不得依赖 `adapters.prod..`（ArchUnit 负向验证），默认构建 `mvn -B verify` 必须保持零第三方 compile 依赖；双构建均需通过许可证扫描。
 8. 阶段 7 插件隔离红线：插件自有类按 `IsolatedPluginClassLoader` 隔离，Domain/SPI/Metadata 契约类必须父优先共享类型身份；插件数量、配置大小与单插件加载类数受 `PluginQuota` 限制，越界 fail-closed。
+9. 阶段 8 持续治理红线：错误预算耗尽或 P99 越界时 `ErrorBudgetGate` 冻结功能发布，仅允许稳定性修复；插件分发须通过 `PluginSignatureVerifier` SHA-256 摘要校验（无摘要 fail-closed）与 `PluginEnablementPolicy` 租户/环境白名单；容量调优经人工审批后热更新生效。详见 `docs/ERROR_BUDGET_RUNBOOK.md`。
 
 ## 许可证红线
 

@@ -218,5 +218,7 @@ class ArchitectureTest {
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.mcp.transport.")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.ai.LlmAiModelAdapter")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.manager.PluginRegistry")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.slo.ErrorBudgetGate")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".plugins.manager.PluginSignatureVerifier")));
     }
 }

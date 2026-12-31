@@ -49,3 +49,12 @@
 - 新增插件类加载隔离与资源配额：`IsolatedPluginClassLoader`（Domain/SPI/Metadata 契约父优先）、`PluginIsolationManager`、`PluginQuota`，`PluginRegistry` 强制插件数量与配置大小上限。
 - 默认构建 111 项 / Profile 115 项测试全绿，详见 `逻辑文档/20261230_阶段7测试验证报告.md`；实体客户端与集群验收待真实环境，见 `逻辑文档/20261230_阶段7_外部中间件实体适配与集群验收设计.md`。
 - 2026-12-31 复核：双构建 111/115 全绿，治理红线无回退；阶段 8 设计文档 `逻辑文档/20261230_阶段8_生产集群落地与SLO持续治理设计.md` 入库。
+
+## v4.0（阶段 8 · 生产集群落地与 SLO 持续治理，纯 JDK 内核部分已落地）
+
+- 新增 `ErrorBudgetGate`：可用性 99.99% / P99 < 200ms 错误预算门禁，预算耗尽冻结功能发布、稳定性修复始终放行。
+- 新增 `ChaosDrillPipeline`：按周/按版本执行 7 项故障注入并比对基线，产出可归档演练证据。
+- 新增 `CapacityCalibrator`：按实测 DB QPS/读写比/写放大与安全系数倒推前端安全 QPS 并给出限流/舱壁/超时建议。
+- 新增 `PluginSignatureVerifier`（SHA-256 摘要校验与密钥轮换）与 `PluginEnablementPolicy`（按租户/环境启用白名单，默认 fail-closed）。
+- 新增 `docs/ERROR_BUDGET_RUNBOOK.md` 与 `docs/SLO.md` 阶段 8 治理红线、`docs/PLUGIN_GUIDE.md` 分发安全章节。
+- 默认构建 116 项 / Profile 120 项测试全绿，详见 `逻辑文档/20261230_阶段8测试验证报告.md`；实体中间件与集群实测待真实环境。

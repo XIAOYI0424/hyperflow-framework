@@ -74,7 +74,24 @@ PluginIsolationManager isolation = new PluginIsolationManager(PluginQuota.defaul
 IsolatedPluginClassLoader loader = isolation.create("plugin-ai-mcp", pluginUrls);
 ```
 
-## 7. 升级与兼容策略
+## 7. 插件分发与安全（阶段 8）
+
+- `PluginSignatureVerifier`：按 `PluginDescriptor.sha256` 校验产物 SHA-256 摘要（含签名密钥），支持 `putKey` / `rotateTo` 密钥轮换，轮换并行期内新旧密钥均可校验；描述符无摘要或摘要不匹配即 fail-closed。
+- `PluginEnablementPolicy`：按租户/环境启用插件白名单，默认 fail-closed；`enableGlobally` 全局启用、`enableForTenant` 租户级启用、`revoke` 一键撤销。
+
+```java
+PluginSignatureVerifier verifier = new PluginSignatureVerifier();
+verifier.putKey("k1", "secret-v1");
+verifier.putKey("k2", "secret-v2");
+verifier.rotateTo("k2");
+boolean trusted = verifier.verify(artifactBytes, descriptor);
+
+PluginEnablementPolicy enablement = new PluginEnablementPolicy();
+enablement.enableForTenant("t1", "plugin-ai-mcp");
+boolean allowed = enablement.isEnabled("plugin-ai-mcp", "t1");
+```
+
+## 8. 升级与兼容策略
 
 - 内核 API 破坏性变更 → 升主版本；新增 SPI / 非破坏性能力 → 升次版本；修复 → 升修订号。
 - 变更记录见 [`CHANGELOG.md`](../CHANGELOG.md)，阶段 6 设计见 `逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md`。
