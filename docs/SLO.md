@@ -45,6 +45,7 @@
 13. 阶段 12 架构演进与知识沉淀红线：`ArchitectureRuleInspector` 检出非法依赖/循环依赖、`ApiCompatibilityChecker` 检出破坏性 API 变更须阻断发布；架构巡检与知识库只产出规则结果与文档资产，不得修改业务代码或绕过人工 review 与错误预算门禁。
 14. 阶段 13 发布编排红线：`ReleaseOrchestrator` 不得跨级越序晋级或跳过环境门禁，门禁不通过/`ReleaseConflictDetector` 检出发布冲突/错误预算耗尽即阻断晋级；回滚计划与发布审计由人工审批后执行；编排只做顺序校验、门禁判定与计划生成，不得修改业务代码。
 15. 阶段 14 安全与合规红线：`AccessDecisionEngine` 默认拒绝（fail-closed）、显式拒绝优先；`SecretScanner` 命中项不得回显原文进日志/审计；`KeyRotationScheduler` 到期密钥须轮换并记录；`ComplianceAuditChecklist` 任一未通过项须阻断发布；安全内核只产出扫描结果、访问决策与审计报告，不得修改业务代码。
+16. 阶段 15 成本治理红线：`ResourceQuotaManager` 配额超限须 fail-closed 拦截、未登记配额默认拒绝；`BudgetAlertEngine` 预算 `EXCEEDED` 须触发告警/冻结；成本调额与配额变更须人工审批后生效；成本治理内核只做计量、配额判定、分摊计算与预警，不得修改业务代码。
 
 ## 许可证红线
 

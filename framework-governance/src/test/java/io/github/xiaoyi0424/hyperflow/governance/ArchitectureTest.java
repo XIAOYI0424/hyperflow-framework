@@ -226,5 +226,6 @@ class ArchitectureTest {
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.architecture.ArchitectureRuleInspector")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.release.ReleaseOrchestrator")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.security.AccessDecisionEngine")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.finops.ResourceQuotaManager")));
     }
 }
