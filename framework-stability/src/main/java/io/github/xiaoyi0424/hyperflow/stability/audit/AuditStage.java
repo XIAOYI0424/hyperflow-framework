@@ -42,13 +42,17 @@ public final class AuditStage implements StabilityStage {
         } finally {
             Map<String, Object> event = new LinkedHashMap<>();
             event.put("action", actionName);
-            event.put("tenantId", context.tenantId());
-            event.put("userId", context.userId());
-            event.put("traceId", context.traceId());
-            event.put("requestId", context.requestId());
+            event.put("tenantId", normalize(context.tenantId()));
+            event.put("userId", normalize(context.userId()));
+            event.put("traceId", normalize(context.traceId()));
+            event.put("requestId", normalize(context.requestId()));
             event.put("outcome", outcome);
             event.put("durationMs", (System.nanoTime() - start) / 1_000_000L);
             sink.record(event);
         }
+    }
+
+    private static String normalize(String value) {
+        return value == null ? "" : value;
     }
 }

@@ -127,6 +127,10 @@ public final class CrudHttpAdapter {
         } catch (IllegalArgumentException e) {
             error[0] = true;
             respond(exchange, 400, "{\"error\":\"" + e.getMessage() + "\"}");
+        } catch (RuntimeException e) {
+            error[0] = true;
+            respond(exchange, 500, "{\"error\":\"INTERNAL\",\"detail\":\""
+                    + String.valueOf(e.getClass().getSimpleName()) + "\"}");
         } finally {
             long durationNanos = System.nanoTime() - startNanos;
             if (metrics != null) {

@@ -138,3 +138,10 @@
 - 新增 `ReleaseCoordinator`：串联 `ReleaseReadinessCheck` → `CanaryReleaseController`（+`ErrorBudgetGate`）→ `ReleaseOrchestrator` → `ReleaseAuditLog`。
 - `ResourceQuotaManager` 超限判定修正为 `>=`（达到上限即拒绝新请求）。
 - 新增 `StageAGovernanceWiringTest`（7 项）；默认构建 162 项 / Profile 166 项测试全绿。
+
+## 补齐阶段 B（2026-12-31 · 持久化存储与可启动服务入口）
+
+- 新增 `FileRecordStore`（纯 JDK 文件持久化 `RecordStorePort` 适配器，类型化编码 + 临时文件原子替换，重启后数据不丢）。
+- 新增 `HyperFlowServer` 可启动服务入口（`start(port, dataDir)` / `main`），自动编译 Order 模型并挂载超时/舱壁/追踪/幂等/审计/脱敏/指标，暴露 `/api/t_order`、`/openapi.json`、`/metrics`。
+- 修复 `AuditStage` 空值导致 `CollectingAuditSink` 抛 NPE 的真实缺陷（null 字段归一化 + 事件 Map 空值容忍）；HTTP 入口增加 500 兜底。
+- 新增 `FileRecordStoreTest`（2 项）与 `HyperFlowServerTest`（1 项，重启数据不丢）；默认 165 项 / Profile 169 项测试全绿。

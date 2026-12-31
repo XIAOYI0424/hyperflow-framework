@@ -12,7 +12,7 @@ public final class CollectingAuditSink implements AuditSink {
 
     @Override
     public synchronized void record(Map<String, Object> event) {
-        events.add(Map.copyOf(event));
+        events.add(java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(event)));
     }
 
     public synchronized List<Map<String, Object>> events() {
