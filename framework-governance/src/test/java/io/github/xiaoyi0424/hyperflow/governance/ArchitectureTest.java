@@ -224,5 +224,6 @@ class ArchitectureTest {
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.observability.TraceRecorder")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.governance.DataMaskingPolicy")));
         assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.architecture.ArchitectureRuleInspector")));
+        assertTrue(classes.stream().anyMatch(c -> c.getName().contains(".adapters.release.ReleaseOrchestrator")));
     }
 }

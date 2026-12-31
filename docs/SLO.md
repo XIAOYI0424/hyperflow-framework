@@ -43,6 +43,7 @@
 11. 阶段 10 观测与韧性红线：`ShadowTrafficComparator` 差异率越界即拒绝灰度放量；`GovernanceHealthScore` 的 `CRITICAL` 判定须触发发布冻结；追踪与指标导出只产出观测证据，不得绕过 RBAC/稳定性管道/审计/Outbox，不得改变业务代码。
 12. 阶段 11 数据治理与调优红线：敏感数据出口必须经 `DataMaskingPolicy` 统一脱敏（SECRET 完全隐藏）；`QueryPlanAnalyzer` 判定全表扫描或高代价查询须拒绝上线/建议优化；`AdaptiveRateTuner` 与 `CapacityForecaster` 只产出建议，须人工审批后经 `PushConfigCenter` 热更新生效，不得自动直改生产策略。
 13. 阶段 12 架构演进与知识沉淀红线：`ArchitectureRuleInspector` 检出非法依赖/循环依赖、`ApiCompatibilityChecker` 检出破坏性 API 变更须阻断发布；架构巡检与知识库只产出规则结果与文档资产，不得修改业务代码或绕过人工 review 与错误预算门禁。
+14. 阶段 13 发布编排红线：`ReleaseOrchestrator` 不得跨级越序晋级或跳过环境门禁，门禁不通过/`ReleaseConflictDetector` 检出发布冲突/错误预算耗尽即阻断晋级；回滚计划与发布审计由人工审批后执行；编排只做顺序校验、门禁判定与计划生成，不得修改业务代码。
 
 ## 许可证红线
 
