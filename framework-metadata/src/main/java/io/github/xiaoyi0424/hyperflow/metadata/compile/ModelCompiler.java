@@ -32,7 +32,7 @@ public final class ModelCompiler {
             String col = "  " + f.name() + " " + f.type().sqlType()
                     + (f.nullable() ? "" : " NOT NULL")
                     + (f.primaryKey() ? " PRIMARY KEY" : "")
-                    + (f.unique() ? " UNIQUE" : "");
+                    + (f.unique() && !f.primaryKey() ? " UNIQUE" : "");
             columns.add(col);
         }
         lines.add(String.join(",\n", columns));

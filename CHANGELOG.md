@@ -244,3 +244,10 @@
 - 新增 `adapters.auth.UnifiedTokenVerifier`：按 JWT 头部 alg 自动路由到 HS256 或 RS256 校验器。
 - `JsonCodec` 小数解析改为 BigDecimal，write 支持 BigDecimal.toPlainString()。
 - 默认构建 188 项 / Profile 207 项测试全绿。
+
+## 补齐阶段 P（2026-12-31 · 类型化 JDBC 列存储）
+
+- 新增 `adapters.prod.sharding.TypedJdbcRecordStore`：按 `ExecutionPlan` DDL 建类型化列（BIGINT/VARCHAR/DECIMAL/BOOLEAN/TIMESTAMP），`bindParam` 按列类型调用 `setLong`/`setString`/`setBigDecimal`/`setBoolean`/`setTimestamp`，消除 JSON CLOB 方案的精度与查询劣势。
+- `ensureSchema` 拆分多语句执行，`CREATE TABLE IF NOT EXISTS` + `CREATE INDEX IF NOT EXISTS` 支持重复初始化。
+- 新增 `TypedJdbcRecordStoreTest`(2 项)：DECIMAL 精度恢复、BOOLEAN 恢复、重复 ID 拒绝、CRUD 生命周期。
+- 默认构建 188 项 / Profile 207 项测试全绿。
