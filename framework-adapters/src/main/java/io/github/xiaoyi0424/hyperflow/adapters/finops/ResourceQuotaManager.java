@@ -32,14 +32,14 @@ public final class ResourceQuotaManager {
             return new Decision(false, List.of("NO_QUOTA_REGISTERED:" + usage.tenantId()));
         }
         List<String> exceeded = new ArrayList<>();
-        if (usage.requests() > q.maxRequests()) {
-            exceeded.add("REQUESTS:" + usage.requests() + ">" + q.maxRequests());
+        if (usage.requests() >= q.maxRequests()) {
+            exceeded.add("REQUESTS:" + usage.requests() + ">=" + q.maxRequests());
         }
-        if (usage.storageMb() > q.maxStorageMb()) {
-            exceeded.add("STORAGE:" + usage.storageMb() + ">" + q.maxStorageMb());
+        if (usage.storageMb() >= q.maxStorageMb()) {
+            exceeded.add("STORAGE:" + usage.storageMb() + ">=" + q.maxStorageMb());
         }
-        if (usage.computeMs() > q.maxComputeMs()) {
-            exceeded.add("COMPUTE:" + usage.computeMs() + ">" + q.maxComputeMs());
+        if (usage.computeMs() >= q.maxComputeMs()) {
+            exceeded.add("COMPUTE:" + usage.computeMs() + ">=" + q.maxComputeMs());
         }
         return new Decision(exceeded.isEmpty(), List.copyOf(exceeded));
     }

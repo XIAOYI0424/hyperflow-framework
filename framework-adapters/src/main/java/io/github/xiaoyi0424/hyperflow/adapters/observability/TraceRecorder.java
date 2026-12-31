@@ -1,16 +1,21 @@
 package io.github.xiaoyi0424.hyperflow.adapters.observability;
 
+import io.github.xiaoyi0424.hyperflow.spi.observability.TraceSink;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 阶段 10 · 链路追踪内核（纯 JDK）：traceId 贯通、span 父子关系、耗时与错误状态记录，
  * 导出结构化追踪数据供 SkyWalking/OTLP 适配器接入，业务代码不感知。
+ * 同时实现 SPI TraceSink，供 StabilityPipeline 的 TraceStage 在主链路接入。
  */
-public final class TraceRecorder {
+public final class TraceRecorder implements TraceSink {
     private final Map<String, Span> spans = new LinkedHashMap<>();
+    private final AtomicInteger sequence = new AtomicInteger();
 
     public record Span(String spanId, String parentSpanId, String traceId, String name,
                        long startNanos, long durationNanos, boolean error) {
@@ -24,6 +29,13 @@ public final class TraceRecorder {
             m.put("error", error);
             return m;
         }
+    }
+
+    /** SPI TraceSink 实现：自动生成 spanId 并记录（main 链路接入点）。 */
+    @Override
+    public void record(String name, String traceId, long durationNanos, boolean error) {
+        String spanId = "span-" + sequence.incrementAndGet();
+        record(spanId, null, traceId == null ? "" : traceId, name, durationNanos, error);
     }
 
     /** 记录一个 span；parentSpanId 为 null 表示根 span。 */

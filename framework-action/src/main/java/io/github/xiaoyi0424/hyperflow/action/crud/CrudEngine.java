@@ -4,6 +4,7 @@ import io.github.xiaoyi0424.hyperflow.domain.context.BizContext;
 import io.github.xiaoyi0424.hyperflow.metadata.compile.ExecutionPlan;
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldDef;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
+import io.github.xiaoyi0424.hyperflow.spi.governance.FieldMasker;
 import io.github.xiaoyi0424.hyperflow.spi.permission.PermissionProvider;
 
 import java.util.ArrayList;
@@ -15,18 +16,24 @@ import java.util.Optional;
 
 /**
  * 通用 CRUD 引擎：基于 ExecutionPlan 自动完成字段校验、数据权限注入、
- * 列级权限过滤与存储读写。业务开发者不接触此类，也不写权限 SQL。
+ * 列级权限过滤、出口字段脱敏与存储读写。业务开发者不接触此类，也不写权限 SQL。
  *
  * <p>数据权限由 PermissionProvider 统一注入（如 tenant / self / all），
- * 在运行时对所有查询强制生效，杜绝漏查。
+ * 在运行时对所有查询强制生效，杜绝漏查；出口脱敏由可选 FieldMasker 统一应用。
  */
 public final class CrudEngine {
     private final RecordStorePort store;
     private final PermissionProvider permissionProvider;
+    private final FieldMasker fieldMasker;
 
     public CrudEngine(RecordStorePort store, PermissionProvider permissionProvider) {
+        this(store, permissionProvider, null);
+    }
+
+    public CrudEngine(RecordStorePort store, PermissionProvider permissionProvider, FieldMasker fieldMasker) {
         this.store = Objects.requireNonNull(store, "store");
         this.permissionProvider = Objects.requireNonNull(permissionProvider, "permissionProvider");
+        this.fieldMasker = fieldMasker;
     }
 
     public Map<String, Object> create(ExecutionPlan plan, Map<String, Object> payload, BizContext ctx) {
@@ -123,7 +130,7 @@ public final class CrudEngine {
         };
     }
 
-    /** 列级权限：敏感字段按权限投影过滤。 */
+    /** 列级权限：敏感字段按权限投影过滤；出口统一应用可选 FieldMasker 脱敏。 */
     private Map<String, Object> project(ExecutionPlan plan, Map<String, Object> record, BizContext ctx) {
         boolean includeSensitive = "all".equalsIgnoreCase(
                 permissionProvider.dataPermissionExpression(plan.modelName() + ".columns", ctx));
@@ -132,6 +139,9 @@ public final class CrudEngine {
             if (record.containsKey(field)) {
                 out.put(field, record.get(field));
             }
+        }
+        if (fieldMasker != null) {
+            out = new LinkedHashMap<>(fieldMasker.mask(out));
         }
         return Map.copyOf(out);
     }

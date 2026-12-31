@@ -129,3 +129,12 @@
 - 新增 `BudgetAlertEngine`：NORMAL/WARN/CRITICAL/EXCEEDED 预算分级与冻结判定。
 - 新增 `CostAllocationReporter`：成本归属报告聚合与超预算租户标记。
 - 默认构建 155 项 / Profile 159 项测试全绿，详见 `逻辑文档/20261231_阶段15测试验证报告.md`；设计见 `逻辑文档/20261231_阶段15_成本治理与资源配额闭环设计.md`。
+
+## 补齐阶段 A（2026-12-31 · 治理内核接入主运行时）
+
+- 新增 SPI `FieldMasker` / `TraceSink`；`DataMaskingPolicy implements FieldMasker`，`CrudEngine` 新增可选 `FieldMasker` 构造重载并在 `project()` 出口统一脱敏。
+- 新增 `TraceStage`（framework-stability，接入 `StabilityPipeline`）与 `TraceRecorder implements TraceSink`，主链路自动记录 traceId/耗时/错误 span。
+- `CrudHttpAdapter` 新增 `withMetrics` / `withTracer` / `withAccessControl` / `withQuota` 与 `/metrics`（Prometheus 文本）端点；访问决策默认拒绝（403）、配额达到上限 fail-closed（429）。
+- 新增 `ReleaseCoordinator`：串联 `ReleaseReadinessCheck` → `CanaryReleaseController`（+`ErrorBudgetGate`）→ `ReleaseOrchestrator` → `ReleaseAuditLog`。
+- `ResourceQuotaManager` 超限判定修正为 `>=`（达到上限即拒绝新请求）。
+- 新增 `StageAGovernanceWiringTest`（7 项）；默认构建 162 项 / Profile 166 项测试全绿。
