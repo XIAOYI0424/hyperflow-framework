@@ -48,3 +48,4 @@
 - 新增 ArchUnit 红线 `coreMustNotDependOnProdAdapters`、`prodAdaptersMustStayWithinContractBoundary` 与负向验证；CI 增加 Profile 双构建与许可证扫描。
 - 新增插件类加载隔离与资源配额：`IsolatedPluginClassLoader`（Domain/SPI/Metadata 契约父优先）、`PluginIsolationManager`、`PluginQuota`，`PluginRegistry` 强制插件数量与配置大小上限。
 - 默认构建 111 项 / Profile 115 项测试全绿，详见 `逻辑文档/20261230_阶段7测试验证报告.md`；实体客户端与集群验收待真实环境，见 `逻辑文档/20261230_阶段7_外部中间件实体适配与集群验收设计.md`。
+- 2026-12-31 复核：双构建 111/115 全绿，治理红线无回退；阶段 8 设计文档 `逻辑文档/20261230_阶段8_生产集群落地与SLO持续治理设计.md` 入库。
