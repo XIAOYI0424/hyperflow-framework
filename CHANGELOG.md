@@ -58,3 +58,4 @@
 - 新增 `PluginSignatureVerifier`（SHA-256 摘要校验与密钥轮换）与 `PluginEnablementPolicy`（按租户/环境启用白名单，默认 fail-closed）。
 - 新增 `docs/ERROR_BUDGET_RUNBOOK.md` 与 `docs/SLO.md` 阶段 8 治理红线、`docs/PLUGIN_GUIDE.md` 分发安全章节。
 - 默认构建 116 项 / Profile 120 项测试全绿，详见 `逻辑文档/20261230_阶段8测试验证报告.md`；实体中间件与集群实测待真实环境。
+- 2026-12-31 复核：双构建 116/120 全绿，治理红线无回退；阶段 9 设计与内核启动。
