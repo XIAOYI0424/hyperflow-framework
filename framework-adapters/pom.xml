@@ -32,5 +32,12 @@
             <groupId>io.github.xiaoyi0424.hyperflow</groupId>
             <artifactId>framework-control</artifactId>
         </dependency>
+        <!-- 仅测试范围：真实 SQL 持久化适配器集成验证（HSQLDB, BSD-3-Clause） -->
+        <dependency>
+            <groupId>org.hsqldb</groupId>
+            <artifactId>hsqldb</artifactId>
+            <version>2.7.4</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

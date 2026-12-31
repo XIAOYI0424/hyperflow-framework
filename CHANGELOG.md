@@ -165,3 +165,11 @@
 - 新增 `control.json.JsonCodec`：纯 JDK 完整 JSON 解析/序列化（嵌套对象/数组、完整转义、Long/Double/Boolean/null），`CrudHttpAdapter` 改用该解析并删除手写扁平解析，`OpenApiGenerator.toJson` 委托序列化。
 - 新增 `adapters.auth.JwksTokenVerifier`：纯 JDK RS256 JWT 校验（解析 JWKS RSA 公钥、校验 alg/kid/SHA256withRSA 签名/exp，提取 sub/tenant/roles/perms），实现 `TokenVerifier` SPI，可与 `HeaderTokenVerifier` 组合。
 - 新增 `StageEJsonAndJwksTest`（2 项）；默认构建 169 项 / Profile 173 项测试全绿。
+
+## 补齐阶段 F（2026-12-31 · 真实 JDBC 持久化适配器）
+
+- 新增 `adapters.store.JdbcRecordStore`（纯 JDK `java.sql` DataSource，通用表 `hf_records` + JSON 负载 + PreparedStatement，自动建表）。
+- `framework-adapters` 新增 HSQLDB `2.7.4` test 作用域依赖（BSD-3-Clause），用于真实 SQL 集成验证。
+- 新增 `JdbcRecordStoreTest`（2 项）：跨 DataSource 持久化与类型往返、重复 ID 拒绝、CrudEngine 全流程走 JDBC。
+- 默认构建 171 项 / Profile 175 项测试全绿。
+- 备注：HSQLDB 仅 test 作用域，不进入默认构建 compile 依赖；生产数据库驱动由宿主提供。
