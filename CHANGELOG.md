@@ -221,3 +221,12 @@
 - 新增 `adapters.prod.sharding.ReadWriteSplittingStore`：写主读轮询读写分离。
 - HSQLDB 双库真实集成验证（路由一致性/广播合并/两库分布/改删路由/读轮询游标）。
 - `recordStore` 端口健康探针绑定；默认构建 186 项 / Profile 197 项测试全绿。
+
+## 补齐阶段 M（2026-12-31 · Nacos/HTTP 事件/ShenYu 网关适配器）
+
+- 新增 `adapters.prod.nacos.NacosPolicyPort implements PolicyPort`：Nacos HTTP OpenAPI 对接（properties 存储、热更新即时生效、fail-closed）。
+- 新增 `adapters.prod.mq.HttpEventPublisher`：OutboxRelay 的 HTTP JSON 收口发布器（非 2xx/超时保留待投）。
+- 新增 `adapters.prod.gateway.ShenYuRouteRegistrar`：路由元数据（uri/upstream/grayWeight）POST 到 ShenYu Admin。
+- 修复全部 prod HTTP 客户端 ping/请求无超时导致挂死的真实缺陷（补 3s 请求超时）；fake server 补 server.start()。
+- ArchUnit 红线更新：prod 允许依赖 control（治理内核）；`StageMProdHttpAdaptersTest`(5 项)。
+- 默认构建 186 项 / Profile 202 项测试全绿。

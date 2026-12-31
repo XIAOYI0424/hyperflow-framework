@@ -177,13 +177,13 @@ class ArchitectureTest {
         coreMustNotDependOnProdAdaptersRule().check(productionClasses());
     }
 
-    /** 阶段 7 红线：prod 适配器只依赖契约层与已允许的底座内核。 */
+    /** 阶段 7 红线：prod 适配器只依赖契约层、已允许的底座内核与治理内核（control）。 */
     static ArchRule prodAdaptersMustStayWithinContractBoundaryRule() {
         return classes()
                 .that().resideInAPackage(ROOT + ".adapters.prod..")
                 .should().onlyDependOnClassesThat()
                 .resideInAnyPackage("java..", ROOT + ".domain..", ROOT + ".spi..",
-                        ROOT + ".adapters..", ROOT + ".metadata..")
+                        ROOT + ".adapters..", ROOT + ".metadata..", ROOT + ".control..")
                 .allowEmptyShould(true)
                 .because("生产适配器不得反向依赖 plugins/sample 等层");
     }
