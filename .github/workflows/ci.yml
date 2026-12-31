@@ -19,6 +19,8 @@ jobs:
           cache: maven
       - name: Compile, unit test & ArchUnit governance
         run: mvn -B verify
+      - name: Documentation test count guard
+        run: bash scripts/check-test-counts.sh
       - name: Dependency license guard
         run: |
           mvn -B dependency:tree -DoutputFile=/tmp/deps.txt

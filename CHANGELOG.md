@@ -152,3 +152,10 @@
 - `framework-adapters` 收敛为 I/O 适配（auth/cache/config/eventbus/gateway/http/id/mcp/observability/outbox/production/shutdown/store/tenant），包数 22 → 14。
 - ArchUnit 新增 `Control` 层红线（仅访问 SPI/Domain），`Adapters` 允许访问 `Control`，SPI/Plugins 禁止依赖 `Control`；更新模块扫描断言。
 - 双构建不回归：默认 165 项 / Profile 169 项测试全绿。
+
+## 补齐阶段 D（2026-12-31 · 跨阶段组合场景、覆盖率门禁与文档校验）
+
+- 新增 `StageDCombinedScenarioTest`（2 项）：下单→稳定性管道→Outbox→事件总线→指标→发布编排→合规审计清单全链路组合验收，含降级拒绝场景。
+- 新增 `scripts/check-test-counts.sh` 与 CI 步骤：校验 README 声明的测试数与默认构建 surefire 报告一致，不一致即 CI 失败。
+- 根 `pom.xml` 接入 `jacoco-maven-plugin 0.8.12`（prepare-agent/report/check，BUNDLE 行覆盖率 >= 30%）；受本地 Windows 中文路径编码影响本地无数据，门禁由 Ubuntu CI 实测验证。
+- 默认构建 167 项 / Profile 171 项测试全绿。
