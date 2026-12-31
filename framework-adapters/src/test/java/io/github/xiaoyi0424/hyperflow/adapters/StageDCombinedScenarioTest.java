@@ -36,6 +36,7 @@ import io.github.xiaoyi0424.hyperflow.stability.ratelimit.RateLimitStage;
 import io.github.xiaoyi0424.hyperflow.stability.timeout.TimeoutStage;
 import io.github.xiaoyi0424.hyperflow.stability.trace.TraceStage;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
@@ -64,7 +65,7 @@ class StageDCombinedScenarioTest {
     }
 
     @Test
-    void fullLifecycleFromOrderToEventAuditMetricsReleaseAndCompliance(@TempDir Path dataDir) {
+    void fullLifecycleFromOrderToEventAuditMetricsReleaseAndCompliance(@TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path dataDir) {
         ExecutionPlan plan = orderPlan();
         FileRecordStore store = new FileRecordStore(dataDir);
         DataMaskingPolicy masker = new DataMaskingPolicy(

@@ -1,6 +1,7 @@
 package io.github.xiaoyi0424.hyperflow.adapters.http;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.net.URI;
@@ -22,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class HyperFlowServerTest {
 
     @Test
-    void serverServesCrudOpenApiMetricsAndSurvivesRestart(@TempDir Path dataDir) throws Exception {
+    void serverServesCrudOpenApiMetricsAndSurvivesRestart(@TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path dataDir) throws Exception {
         HttpClient client = HttpClient.newHttpClient();
 
         HyperFlowServer.Running first = HyperFlowServer.start(0, dataDir);
@@ -69,7 +70,7 @@ class HyperFlowServerTest {
     }
 
     @Test
-    void complianceAndTuningEndpointsExposeGovernanceTools(@TempDir Path dataDir) throws Exception {
+    void complianceAndTuningEndpointsExposeGovernanceTools(@TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path dataDir) throws Exception {
         HyperFlowServer.Running running = HyperFlowServer.start(0, dataDir);
         try {
             String base = "http://127.0.0.1:" + running.port();
@@ -96,7 +97,7 @@ class HyperFlowServerTest {
     }
 
     @Test
-    void analysisAndKnowledgeEndpointsExposeInspectorAdrKnowledgeQueryPlan(@TempDir Path dataDir) throws Exception {
+    void analysisAndKnowledgeEndpointsExposeInspectorAdrKnowledgeQueryPlan(@TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path dataDir) throws Exception {
         HyperFlowServer.Running running = HyperFlowServer.start(0, dataDir);
         try {
             String base = "http://127.0.0.1:" + running.port();
@@ -140,7 +141,7 @@ class HyperFlowServerTest {
     }
 
     @Test
-    void concurrentHttpRequestsAreHandledSafely(@TempDir Path dataDir) throws Exception {
+    void concurrentHttpRequestsAreHandledSafely(@TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path dataDir) throws Exception {
         HyperFlowServer.Running running = HyperFlowServer.start(0, dataDir);
         try {
             String base = "http://127.0.0.1:" + running.port();

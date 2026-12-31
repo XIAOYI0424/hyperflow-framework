@@ -9,6 +9,7 @@ import io.github.xiaoyi0424.hyperflow.metadata.model.FieldType;
 import io.github.xiaoyi0424.hyperflow.metadata.model.ModelDef;
 import org.hsqldb.jdbc.JDBCDataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
@@ -41,7 +42,7 @@ class JdbcRecordStoreTest {
     }
 
     @Test
-    void persistsAcrossDataSourcesAndRoundTripsTypes(@TempDir Path dir) {
+    void persistsAcrossDataSourcesAndRoundTripsTypes(@TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path dir) {
         String url = fileUrl(dir, "hfdb_persist");
         JdbcRecordStore store = new JdbcRecordStore(dataSource(url));
         store.insert("t_order", "1", Map.of(
@@ -67,7 +68,7 @@ class JdbcRecordStoreTest {
     }
 
     @Test
-    void rejectsDuplicateAndIntegratesWithCrudEngine(@TempDir Path dir) {
+    void rejectsDuplicateAndIntegratesWithCrudEngine(@TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path dir) {
         JdbcRecordStore store = new JdbcRecordStore(dataSource(fileUrl(dir, "hfdb_crud")));
         ExecutionPlan plan = new ModelCompiler().compile(new ModelDef("Order", 1, true, "owner_user_id", 0,
                 List.of(FieldDef.pk("id", FieldType.LONG),
@@ -92,7 +93,7 @@ class JdbcRecordStoreTest {
     }
 
     @Test
-    void concurrentInsertsThroughJdbcDoNotLoseRecords(@TempDir Path dir) throws Exception {
+    void concurrentInsertsThroughJdbcDoNotLoseRecords(@TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path dir) throws Exception {
         // 并发场景下不启用 shutdown=true，避免最后一个连接关闭触发库 closing 与下一个连接 opening 竞争
         String url = "jdbc:hsqldb:file:" + dir.resolve("hfdb_concurrent").toAbsolutePath()
                 .toString().replace('\\', '/');

@@ -207,3 +207,10 @@
 - 修复 `AcceptExecuteDispatcher` 空白（非 null）requestId 未生成随机凭据的边界缺陷。
 - 逐模块实测覆盖率：stability 75.0%、control 71.8%、metadata 90.1%、plugins 76.1%、app-sample 100.0%、adapters 84.4%、action 92.6%、domain 98.1%，全部满足 70% 门禁。
 - 默认构建 186 项 / Profile 190 项测试全绿。
+
+## 补齐阶段 K（2026-12-31 · Redis RESP 客户端与缓存适配器）
+
+- 新增 `adapters.prod.redis.RespClient`：纯 JDK RESP2 协议客户端（Socket 直连，命令数组编码，全部回复类型解析，`-ERR` 抛 `RedisProtocolError`）。
+- 新增 `adapters.prod.redis.RedisCachePort implements CachePort`（GET/SETEX/DEL/PING），宕机抛异常由 ResilientCache 降级直连 DB；探针绑定 `cache` 端口实现就绪治理。
+- 新增测试用 `FakeRespServer`（真实 RESP2 协议，close 强制断开连接模拟宕机）与 `RedisRespAdapterTest`(4 项)。
+- 默认构建 186 项 / Profile 194 项测试全绿。

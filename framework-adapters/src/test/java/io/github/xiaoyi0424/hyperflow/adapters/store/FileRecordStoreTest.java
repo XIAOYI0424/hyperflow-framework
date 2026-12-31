@@ -1,6 +1,7 @@
 package io.github.xiaoyi0424.hyperflow.adapters.store;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
@@ -18,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class FileRecordStoreTest {
 
     @Test
-    void persistsAcrossInstancesAndRoundTripsTypes(@TempDir Path dir) {
+    void persistsAcrossInstancesAndRoundTripsTypes(@TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path dir) {
         FileRecordStore store = new FileRecordStore(dir);
         store.insert("t_order", "1", Map.of(
                 "id", 1L,
@@ -43,7 +44,7 @@ class FileRecordStoreTest {
     }
 
     @Test
-    void supportsUpdateDeleteAndRejectsDuplicate(@TempDir Path dir) {
+    void supportsUpdateDeleteAndRejectsDuplicate(@TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path dir) {
         FileRecordStore store = new FileRecordStore(dir);
         store.insert("t_order", "1", Map.of("id", 1L, "amount", 10.0));
         assertThrows(IllegalArgumentException.class,
@@ -60,7 +61,7 @@ class FileRecordStoreTest {
     }
 
     @Test
-    void concurrentInsertsAreAllPersistedWithoutLoss(@TempDir Path dir) throws Exception {
+    void concurrentInsertsAreAllPersistedWithoutLoss(@TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path dir) throws Exception {
         FileRecordStore store = new FileRecordStore(dir);
         int threads = 8;
         int perThread = 50;
