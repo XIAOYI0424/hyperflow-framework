@@ -59,3 +59,12 @@
 - 新增 `docs/ERROR_BUDGET_RUNBOOK.md` 与 `docs/SLO.md` 阶段 8 治理红线、`docs/PLUGIN_GUIDE.md` 分发安全章节。
 - 默认构建 116 项 / Profile 120 项测试全绿，详见 `逻辑文档/20261230_阶段8测试验证报告.md`；实体中间件与集群实测待真实环境。
 - 2026-12-31 复核：双构建 116/120 全绿，治理红线无回退；阶段 9 设计与内核启动。
+
+## v5.0（阶段 9 · 发布自动化与弹性治理闭环，2026-12-31）
+
+- 新增 `CanaryReleaseController`：灰度放量/自动回滚状态机，接入 `ErrorBudgetGate` 按 SLO 自动决策放量或秒级回滚。
+- 新增 `BurnRateDetector`：多窗口错误预算燃烧率快/慢燃烧分级告警。
+- 新增 `ReleaseReadinessCheck`：发布前准入检查（错误预算、P99、混沌演练、插件签名）。
+- 新增 `ConfigDriftDetector`：审批基线比对检出配置漂移（MISSING/MODIFIED/UNAPPROVED）。
+- 新增 `ComplianceReporter`：治理合规报告聚合归档。
+- 默认构建 122 项 / Profile 126 项测试全绿，详见 `逻辑文档/20261231_阶段9测试验证报告.md`；设计见 `逻辑文档/20261231_阶段9_发布自动化与弹性治理闭环设计.md`。

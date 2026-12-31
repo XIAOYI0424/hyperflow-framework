@@ -39,6 +39,7 @@
 7. 阶段 7 Profile 红线：可选 `framework-adapters-prod` 仅由 `-Pprod-adapters` 激活；核心模块不得依赖 `adapters.prod..`（ArchUnit 负向验证），默认构建 `mvn -B verify` 必须保持零第三方 compile 依赖；双构建均需通过许可证扫描。
 8. 阶段 7 插件隔离红线：插件自有类按 `IsolatedPluginClassLoader` 隔离，Domain/SPI/Metadata 契约类必须父优先共享类型身份；插件数量、配置大小与单插件加载类数受 `PluginQuota` 限制，越界 fail-closed。
 9. 阶段 8 持续治理红线：错误预算耗尽或 P99 越界时 `ErrorBudgetGate` 冻结功能发布，仅允许稳定性修复；插件分发须通过 `PluginSignatureVerifier` SHA-256 摘要校验（无摘要 fail-closed）与 `PluginEnablementPolicy` 租户/环境白名单；容量调优经人工审批后热更新生效。详见 `docs/ERROR_BUDGET_RUNBOOK.md`。
+10. 阶段 9 发布自动化红线：`CanaryReleaseController` 只做放量/回滚/拒绝判定，不得绕过 `ErrorBudgetGate` 与人工 review；发布须经 `ReleaseReadinessCheck` 全部通过；`ConfigDriftDetector` 检出未审批配置漂移即拒绝放行；自动化不改变业务代码、不放松既有治理红线。
 
 ## 许可证红线
 
