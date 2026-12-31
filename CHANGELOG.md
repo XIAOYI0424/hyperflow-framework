@@ -200,3 +200,10 @@
 - CI 实测 `framework-domain` 单模块行覆盖率 53.8%，低于 70% 门禁；新增 5 项 domain 测试（Entity equals/hashCode/null 守卫、Order 空值守卫、Result 自定义消息、BizException 双构造器、BizContext 空属性）提升至 98.1%。
 - 覆盖率测量口径修正：单模块门禁只统计本模块测试覆盖，本地改用 ASCII 路径 `-Djacoco.destFile/-Djacoco.dataFile` 单模块实测。
 - 默认构建 181 项 / Profile 185 项测试全绿。
+
+## 补齐阶段 J（续）（2026-12-31 · action 模块覆盖率补测）
+
+- CI 实测 `framework-action` 单模块行覆盖率 63%，低于 70% 门禁；新增 `CrudEngineTest`(3 项，含 FieldMasker 脱敏/分页/self 行权限/校验)、`AcceptExecuteDispatcherTest`(2 项，受理凭据/幂等/独立执行端)、`PageResult` 断言，提升至 92.6%。
+- 修复 `AcceptExecuteDispatcher` 空白（非 null）requestId 未生成随机凭据的边界缺陷。
+- 逐模块实测覆盖率：stability 75.0%、control 71.8%、metadata 90.1%、plugins 76.1%、app-sample 100.0%、adapters 84.4%、action 92.6%、domain 98.1%，全部满足 70% 门禁。
+- 默认构建 186 项 / Profile 190 项测试全绿。

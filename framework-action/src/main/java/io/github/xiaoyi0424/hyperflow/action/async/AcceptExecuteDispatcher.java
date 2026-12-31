@@ -37,7 +37,8 @@ public final class AcceptExecuteDispatcher {
     public <C extends io.github.xiaoyi0424.hyperflow.domain.command.Command, R> String accept(
             String action, C command, BizContext ctx, BusinessHandler<C, R> handler) {
         return acceptPipeline.execute(command, ctx, (c, x) -> {
-            String receiptId = x.requestId() != null ? x.requestId() : UUID.randomUUID().toString();
+            String receiptId = x.requestId() != null && !x.requestId().isBlank()
+                    ? x.requestId() : UUID.randomUUID().toString();
             receipts.putIfAbsent(receiptId, "ACCEPTED");
             outbox.append(new OutboxMessage(receiptId, action + ".execute", "AcceptReceipt",
                     Map.of("action", action, "tenantId", x.tenantId(), "userId", x.userId())));
