@@ -182,7 +182,7 @@ class ArchitectureTest {
         return classes()
                 .that().resideInAPackage(ROOT + ".adapters.prod..")
                 .should().onlyDependOnClassesThat()
-                .resideInAnyPackage("java..", ROOT + ".domain..", ROOT + ".spi..",
+                .resideInAnyPackage("java..", "javax..", ROOT + ".domain..", ROOT + ".spi..",
                         ROOT + ".adapters..", ROOT + ".metadata..", ROOT + ".control..")
                 .allowEmptyShould(true)
                 .because("生产适配器不得反向依赖 plugins/sample 等层");
