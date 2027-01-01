@@ -117,13 +117,13 @@ public final class WorkflowEngine {
                 handler.handle(new WorkflowActionCommand(instance.id, node.actionName()), ctx);
                 instance.completedNodes.add(instance.currentNodeIndex);
                 instance.currentNodeIndex++;
-                continue;
+            } else {
+                instance.approvedBy.clear();
+                instance.pendingTasks.clear();
+                instance.pendingTasks.addAll(node.assignees());
+                emit(instance, "WorkflowTaskAssigned", node.id());
+                return;
             }
-            instance.approvedBy.clear();
-            instance.pendingTasks.clear();
-            instance.pendingTasks.addAll(node.assignees());
-            emit(instance, "WorkflowTaskAssigned", node.id());
-            return;
         }
         instance.status = Status.COMPLETED;
         emit(instance, "WorkflowCompleted", null);

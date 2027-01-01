@@ -45,6 +45,7 @@ public final class CrudHttpAdapter {
     private AccessDecisionEngine accessControl;
     private ResourceQuotaManager quotaManager;
     private UsageMeter usageMeter;
+    private io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier tokenVerifier;
     private final Map<String, HttpHandler> extraEndpoints = new java.util.LinkedHashMap<>();
 
     public CrudHttpAdapter(ExecutionPlanStore planStore, CrudEngine crudEngine,
@@ -82,6 +83,12 @@ public final class CrudHttpAdapter {
     /** 注册额外治理/运维端点（如 /compliance、/tuning），随服务启动暴露。 */
     public CrudHttpAdapter withEndpoint(String path, HttpHandler handler) {
         extraEndpoints.put(path, handler);
+        return this;
+    }
+
+    /** 挂载 JWT 令牌校验器（Bearer token）：配置后无有效 token 即 401。 */
+    public CrudHttpAdapter withTokenVerifier(io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier verifier) {
+        this.tokenVerifier = verifier;
         return this;
     }
 
@@ -174,6 +181,17 @@ public final class CrudHttpAdapter {
                 .orElseThrow(() -> new IllegalArgumentException("Unknown model table: " + tableName));
         BizContext ctx = contextOf(exchange);
         String method = exchange.getRequestMethod();
+
+        // JWT 令牌校验（可选）：配置后无有效 Bearer token 即 401
+        if (tokenVerifier != null) {
+            String auth = exchange.getRequestHeaders().getFirst("Authorization");
+            String token = auth != null && auth.startsWith("Bearer ") ? auth.substring(7) : auth;
+            if (token == null || token.isBlank() || tokenVerifier.verify(token).isEmpty()) {
+                error[0] = true;
+                respond(exchange, 401, "{\"error\":\"UNAUTHORIZED\"}");
+                return;
+            }
+        }
 
         // 访问决策（可选）：默认拒绝，策略命中才放行
         if (accessControl != null && !accessControl.decide(accessRequest(exchange, ctx, tableName, method))) {

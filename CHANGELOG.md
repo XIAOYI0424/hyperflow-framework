@@ -251,3 +251,11 @@
 - `ensureSchema` 拆分多语句执行，`CREATE TABLE IF NOT EXISTS` + `CREATE INDEX IF NOT EXISTS` 支持重复初始化。
 - 新增 `TypedJdbcRecordStoreTest`(2 项)：DECIMAL 精度恢复、BOOLEAN 恢复、重复 ID 拒绝、CRUD 生命周期。
 - 默认构建 188 项 / Profile 207 项测试全绿。
+
+## 补齐阶段 Q（2027-01-01 · 统一认证接入 HTTP 入口与 PMD 门禁）
+
+- `CrudHttpAdapter` 新增 `withTokenVerifier`：配置后无有效 Bearer token 即 401（fail-closed）。
+- `WorkflowEngine.advance` 循环尾 `continue` 重构为 if-else 消除 PMD `AvoidBranchingStatementAsLastInLoop` 违规。
+- 根 `pom.xml` 接入 `maven-pmd-plugin 3.26.0`（verify 阶段 `check`，`minimumPriority=2`，`failOnViolation=true`）。
+- 新增 `StageQTokenAuthTest`(2 项：有效 token 200/无 token 401/篡改 token 401)。
+- 默认构建 190 项 / Profile 211 项测试全绿。
