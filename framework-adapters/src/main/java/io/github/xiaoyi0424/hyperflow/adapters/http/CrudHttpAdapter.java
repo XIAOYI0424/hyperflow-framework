@@ -48,7 +48,9 @@ public final class CrudHttpAdapter {
     private io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier tokenVerifier;
     private io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown shutdown;
     private java.util.function.BooleanSupplier readyProbe;
+    private String corsOrigin;
     private final Map<String, HttpHandler> extraEndpoints = new java.util.LinkedHashMap<>();
+    private final Map<String, java.nio.file.Path> staticSites = new java.util.LinkedHashMap<>();
 
     public CrudHttpAdapter(ExecutionPlanStore planStore, CrudEngine crudEngine,
                            List<StabilityStage> stages) {
@@ -107,6 +109,23 @@ public final class CrudHttpAdapter {
         return this;
     }
 
+    /**
+     * 挂载静态页面目录（同一 HttpServer 托管测试页/静态资源，无需额外 Web 服务器）。
+     * prefix 形如 "/demo/"，请求 /demo/ 或 /demo/index.html 返回该目录下的 index.html；
+     * 路径越界（.. 穿越）返回 403。
+     */
+    public CrudHttpAdapter withStaticSite(String prefix, java.nio.file.Path dir) {
+        String normalized = prefix.endsWith("/") ? prefix : prefix + "/";
+        staticSites.put(normalized, dir.toAbsolutePath().normalize());
+        return this;
+    }
+
+    /** 启用跨域（如 "*" 或指定 Origin）：用于测试页异地托管/本地打开时跨源访问全部端点。 */
+    public CrudHttpAdapter withCors(String allowedOrigin) {
+        this.corsOrigin = allowedOrigin;
+        return this;
+    }
+
     /** 停止接收新请求并等待在途请求排空；未配置优雅停机时返回 true。 */
     public boolean drain(long timeoutMs) {
         return shutdown == null || shutdown.drain(timeoutMs);
@@ -114,20 +133,25 @@ public final class CrudHttpAdapter {
 
     public HttpServer start(int port) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
-        server.createContext("/api/", this::handleApi);
-        server.createContext("/openapi.json", this::handleOpenApi);
-        server.createContext("/metrics", this::handleMetrics);
-        server.createContext("/health/live", exchange -> respond(exchange, 200, "{\"status\":\"UP\"}"));
-        server.createContext("/health/ready", exchange -> {
+        server.createContext("/api/", wrap(this::handleApi));
+        server.createContext("/openapi.json", wrap(this::handleOpenApi));
+        server.createContext("/metrics", wrap(this::handleMetrics));
+        server.createContext("/health/live", wrap(exchange -> respond(exchange, 200, "{\"status\":\"UP\"}")));
+        server.createContext("/health/ready", wrap(exchange -> {
             boolean accepting = shutdown == null || shutdown.accepting();
             boolean externalReady = readyProbe == null || readyProbe.getAsBoolean();
             boolean ready = accepting && externalReady;
             respond(exchange, ready ? 200 : 503,
                     ready ? "{\"status\":\"READY\"}"
                             : "{\"status\":\"" + (accepting ? "UNHEALTHY" : "DRAINING") + "\"}");
-        });
+        }));
         for (Map.Entry<String, HttpHandler> entry : extraEndpoints.entrySet()) {
-            server.createContext(entry.getKey(), entry.getValue());
+            server.createContext(entry.getKey(), wrap(entry.getValue()));
+        }
+        for (Map.Entry<String, java.nio.file.Path> entry : staticSites.entrySet()) {
+            String prefix = entry.getKey();
+            java.nio.file.Path root = entry.getValue();
+            server.createContext(prefix, wrap(exchange -> handleStatic(prefix, root, exchange)));
         }
         server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(8, r -> {
             Thread t = new Thread(r, "hyperflow-http");
@@ -136,6 +160,91 @@ public final class CrudHttpAdapter {
         }));
         server.start();
         return server;
+    }
+
+    /** 全局包装：启用 CORS 时附带响应头并统一应答 OPTIONS 预检（204，不进入业务与停机门控）。 */
+    private HttpHandler wrap(HttpHandler handler) {
+        if (corsOrigin == null) {
+            return handler;
+        }
+        return exchange -> {
+            exchange.getResponseHeaders().set("Access-Control-Allow-Origin", corsOrigin);
+            exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+            exchange.getResponseHeaders().set("Access-Control-Allow-Headers",
+                    "Content-Type, Authorization, X-Tenant-Id, X-User-Id, X-Data-Perm, X-Column-Perm, "
+                            + "X-Roles, X-Env, X-Trace-Id, X-Request-Id");
+            exchange.getResponseHeaders().set("Vary", "Origin");
+            if ("OPTIONS".equalsIgnoreCase(exchange.getRequestMethod())) {
+                exchange.sendResponseHeaders(204, -1);
+                exchange.close();
+                return;
+            }
+            handler.handle(exchange);
+        };
+    }
+
+    /** 静态资源处理：GET/HEAD、index.html 默认页、按扩展名 Content-Type、禁止目录穿越。 */
+    private void handleStatic(String prefix, java.nio.file.Path root, HttpExchange exchange) throws IOException {
+        String method = exchange.getRequestMethod();
+        if (!"GET".equals(method) && !"HEAD".equals(method)) {
+            exchange.getResponseHeaders().set("Allow", "GET, HEAD");
+            respond(exchange, 405, "{\"error\":\"METHOD_NOT_ALLOWED\"}");
+            return;
+        }
+        String path = exchange.getRequestURI().getPath();
+        String relative = path.startsWith(prefix) ? path.substring(prefix.length()) : "";
+        if (relative.isEmpty() || relative.endsWith("/")) {
+            relative = relative + "index.html";
+        }
+        java.nio.file.Path file = root.resolve(relative).normalize();
+        if (!file.startsWith(root)) {
+            respond(exchange, 403, "{\"error\":\"FORBIDDEN\"}");
+            return;
+        }
+        if (!java.nio.file.Files.isRegularFile(file)) {
+            respond(exchange, 404, "{\"error\":\"NOT_FOUND\"}");
+            return;
+        }
+        byte[] bytes = java.nio.file.Files.readAllBytes(file);
+        exchange.getResponseHeaders().set("Content-Type", staticContentType(file.getFileName().toString()));
+        exchange.getResponseHeaders().set("Cache-Control", "no-store");
+        exchange.sendResponseHeaders(200, bytes.length == 0 ? -1 : bytes.length);
+        if (!"HEAD".equals(method) && bytes.length > 0) {
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        } else {
+            exchange.close();
+        }
+    }
+
+    private static String staticContentType(String fileName) {
+        String lower = fileName.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".html") || lower.endsWith(".htm")) {
+            return "text/html; charset=utf-8";
+        }
+        if (lower.endsWith(".js")) {
+            return "text/javascript; charset=utf-8";
+        }
+        if (lower.endsWith(".css")) {
+            return "text/css; charset=utf-8";
+        }
+        if (lower.endsWith(".json")) {
+            return "application/json; charset=utf-8";
+        }
+        if (lower.endsWith(".svg")) {
+            return "image/svg+xml";
+        }
+        if (lower.endsWith(".png")) {
+            return "image/png";
+        }
+        if (lower.endsWith(".ico")) {
+            return "image/x-icon";
+        }
+        if (lower.endsWith(".txt") || lower.endsWith(".md")) {
+            return "text/plain; charset=utf-8";
+        }
+        return "application/octet-stream";
     }
 
     private void handleOpenApi(HttpExchange exchange) throws IOException {

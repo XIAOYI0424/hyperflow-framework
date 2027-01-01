@@ -295,3 +295,10 @@
 - `ProdHyperFlowServer` 注入 `bootstrap::allHealthy` 就绪探针，暴露 `drain()`/`shutdown()` 门面。
 - CI `actions/setup-java@v4` → `@v5` 消除弃用告警。
 - `StageUGracefulShutdownHttpTest` 追加就绪探针联动用例；默认构建 197 项 / Profile 218 项测试全绿。
+
+## 补齐阶段 W（2027-01-01 · 测试网页与大量数据提交模拟器）
+
+- 新增 `web-demo/`：单文件测试网页 `index.html`（连接/健康检查、订单 CRUD、浏览器内轻量批量模拟、治理端点查看）、`load/MassSubmitSimulator.java`（JDK 21 单文件压测模拟器，弱硬件保守默认 + 重试 + 清理）、`README.md`。
+- `CrudHttpAdapter` 新增 `withStaticSite`（静态目录托管，含目录穿越防护）与 `withCors`（可选跨域 + OPTIONS 预检）。
+- `HyperFlowServer` 支持 `/demo/` 静态页挂载与 CORS 配置（参数 3/4 或环境变量/系统属性）。
+- 新增 `StageWWebDemoTest`(2)；默认构建 199 项 / Profile 220 项测试全绿。

@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HyperFlow 测试业务控制台</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --text:#e2e8f0; --muted:#94a3b8;
+          --ok:#22c55e; --err:#ef4444; --warn:#f59e0b; --brand:#38bdf8; --btn:#2563eb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+         background:var(--bg); color:var(--text); font-size:14px; line-height:1.5; }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; align-items:center;
+           gap:12px; flex-wrap:wrap; background:var(--card); position:sticky; top:0; z-index:5; }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  .pill { padding:2px 10px; border-radius:999px; font-size:12px; border:1px solid var(--line); }
+  .pill.ok { color:var(--ok); border-color:var(--ok); }
+  .pill.err { color:var(--err); border-color:var(--err); }
+  .pill.warn { color:var(--warn); border-color:var(--warn); }
+  main { max-width:1180px; margin:0 auto; padding:16px 20px 48px; display:grid; gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .card h2 { font-size:14px; margin:0 0 10px; color:var(--brand); font-weight:600; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
+  input, select, button, textarea { font:inherit; }
+  input, select { background:#0b1220; color:var(--text); border:1px solid var(--line);
+                  border-radius:6px; padding:6px 8px; min-width:90px; }
+  input:focus, select:focus { outline:2px solid var(--brand); outline-offset:1px; }
+  button { background:var(--btn); color:#fff; border:none; border-radius:6px; padding:7px 13px; cursor:pointer; }
+  button:hover { filter:brightness(1.12); }
+  button.ghost { background:#0b1220; border:1px solid var(--line); color:var(--text); }
+  button.danger { background:#7f1d1d; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; }
+  th { color:var(--muted); font-weight:500; }
+  .muted { color:var(--muted); font-size:12px; }
+  .hint { color:var(--warn); font-size:12px; }
+  .grid2 { display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:14px; }
+  .stat { display:flex; gap:16px; flex-wrap:wrap; margin-top:10px; }
+  .stat div { min-width:92px; }
+  .stat b { display:block; font-size:17px; }
+  .stat span { font-size:12px; color:var(--muted); }
+  .progress { height:8px; background:#0b1220; border-radius:4px; overflow:hidden; margin-top:10px; }
+  .progress > i { display:block; height:100%; width:0; background:var(--brand); transition:width .15s; }
+  pre { background:#0b1220; border:1px solid var(--line); border-radius:6px; padding:10px;
+        overflow:auto; max-height:260px; font-size:12px; margin:8px 0 0; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .table-wrap { max-height:300px; overflow:auto; margin-top:8px; }
+  .ok { color:var(--ok); } .err { color:var(--err); } .warn { color:var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1>HyperFlow 测试业务控制台</h1>
+  <span id="connPill" class="pill">未连接</span>
+  <span class="muted" id="connDetail"></span>
+</header>
+
+<main>
+  <!-- 1. 连接设置 -->
+  <section class="card">
+    <h2>1. 连接设置</h2>
+    <div class="row">
+      <label>API 根地址 <input id="baseUrl" placeholder="http://127.0.0.1:8080" style="min-width:220px" /></label>
+      <label>租户 X-Tenant-Id <input id="tenantId" value="t1" /></label>
+      <label>用户 X-User-Id <input id="userId" value="alice" /></label>
+      <label>数据权限 X-Data-Perm
+        <select id="dataPerm"><option value="self">self（仅本人）</option><option value="all">all</option><option value="tenant">tenant</option></select>
+      </label>
+      <label>列权限 X-Column-Perm
+        <select id="columnPerm"><option value="all">all</option><option value="base">base（不含敏感列）</option></select>
+      </label>
+      <button id="btnCheck">检查连接</button>
+      <button id="btnSave" class="ghost">保存设置</button>
+    </div>
+    <div class="hint" style="margin-top:8px">
+      服务由 HyperFlow 框架提供；若页面从 <code>/demo/</code> 打开则根地址自动取当前站点，同源无需跨域。开在本地磁盘需服务端开启 CORS（启动参数第 4 项为 <code>*</code> 或环境变量 <code>HYPERFLOW_CORS=*</code>）。
+    </div>
+  </section>
+
+  <!-- 2. 单笔业务提交 -->
+  <section class="card">
+    <h2>2. 提交订单（POST /api/t_order）</h2>
+    <div class="row">
+      <label>订单 ID <input id="orderId" type="number" /></label>
+      <label>所有者 owner_user_id <input id="orderOwner" style="min-width:130px" /></label>
+      <label>金额 amount <input id="orderAmount" type="number" step="0.01" value="99.5" /></label>
+      <label>状态 status
+        <select id="orderStatus"><option>PENDING</option><option>PAID</option><option>CANCELLED</option></select>
+      </label>
+      <label>备注 internal_note（敏感，返回会脱敏） <input id="orderNote" value="test note" style="min-width:180px" /></label>
+      <button id="btnCreate">提交订单</button>
+    </div>
+    <pre id="createResult" style="display:none"></pre>
+  </section>
+
+  <!-- 3. 订单列表 -->
+  <section class="card">
+    <h2>3. 订单列表（GET /api/t_order）</h2>
+    <div class="row">
+      <label>关键字过滤 <input id="filterText" placeholder="id / owner / status" style="min-width:180px" /></label>
+      <button id="btnRefresh">刷新列表</button>
+      <button id="btnDeleteAll" class="danger">清空我的订单</button>
+      <span class="muted" id="listSummary"></span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>ID</th><th>租户</th><th>所有者</th><th>金额</th><th>状态</th><th>备注</th><th>操作</th></tr></thead>
+        <tbody id="orderBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 4. 浏览器内批量模拟 -->
+  <section class="card">
+    <h2>4. 浏览器内批量提交（轻量模拟）</h2>
+    <div class="row">
+      <label>数量 <input id="bulkCount" type="number" value="30" min="1" max="5000" /></label>
+      <label>并发 <input id="bulkConcurrency" type="number" value="2" min="1" max="16" /></label>
+      <label>每请求间隔 ms <input id="bulkDelay" type="number" value="30" min="0" max="5000" /></label>
+      <label>起始 ID <input id="bulkStartId" type="number" /></label>
+      <button id="btnBulk">开始模拟</button>
+      <button id="btnBulkStop" class="danger" disabled>停止</button>
+    </div>
+    <div class="hint">弱服务器建议：并发 ≤ 2~4、数量 ≤ 200、间隔 ≥ 30ms。更大量级请使用仓库 <code>web-demo/load/MassSubmitSimulator.java</code> 命令行模拟器。</div>
+    <div class="progress"><i id="bulkBar"></i></div>
+    <div class="stat">
+      <div><b id="bulkDone">0 / 0</b><span>完成 / 总量</span></div>
+      <div><b id="bulkOk" class="ok">0</b><span>成功</span></div>
+      <div><b id="bulkFail" class="err">0</b><span>失败</span></div>
+      <div><b id="bulkAvg">-</b><span>平均延迟</span></div>
+      <div><b id="bulkP95">-</b><span>P95 延迟</span></div>
+      <div><b id="bulkQps">-</b><span>吞吐 req/s</span></div>
+    </div>
+  </section>
+
+  <!-- 5. 治理与指标 -->
+  <section class="card">
+    <h2>5. 治理端点与指标</h2>
+    <div class="btns">
+      <button class="ghost" data-endpoint="/metrics">/metrics</button>
+      <button class="ghost" data-endpoint="/compliance">/compliance</button>
+      <button class="ghost" data-endpoint="/tuning">/tuning</button>
+      <button class="ghost" data-endpoint="/query-plan">/query-plan</button>
+      <button class="ghost" data-endpoint="/audit/architecture">/audit/architecture</button>
+      <button class="ghost" data-endpoint="/adr">/adr</button>
+      <button class="ghost" data-endpoint="/knowledge?q=redis">/knowledge?q=redis</button>
+      <button class="ghost" data-endpoint="/openapi.json">/openapi.json</button>
+    </div>
+    <div class="stat" id="metricSummary" style="display:none"></div>
+    <pre id="govOutput" style="display:none"></pre>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const STORE_KEY = "hf-demo-settings";
+
+  // ---------- 设置 ----------
+  function defaultBase() {
+    return (location.protocol === "http:" || location.protocol === "https:")
+      ? location.origin : "http://127.0.0.1:8080";
+  }
+  function loadSettings() {
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); } catch (e) { s = {}; }
+    $("baseUrl").value = s.base || defaultBase();
+    if (s.tenant) $("tenantId").value = s.tenant;
+    if (s.user) $("userId").value = s.user;
+    if (s.dataPerm) $("dataPerm").value = s.dataPerm;
+    if (s.columnPerm) $("columnPerm").value = s.columnPerm;
+  }
+  function saveSettings() {
+    const s = { base: base(), tenant: $("tenantId").value.trim(), user: $("userId").value.trim(),
+      dataPerm: $("dataPerm").value, columnPerm: $("columnPerm").value };
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
+    return s;
+  }
+  function base() {
+    let b = $("baseUrl").value.trim() || defaultBase();
+    if (b.endsWith("/")) b = b.slice(0, -1);
+    return b;
+  }
+  function headers(extra) {
+    const h = {
+      "X-Tenant-Id": $("tenantId").value.trim() || "t1",
+      "X-User-Id": $("userId").value.trim() || "alice",
+      "X-Data-Perm": $("dataPerm").value,
+      "X-Column-Perm": $("columnPerm").value
+    };
+    return Object.assign(h, extra || {});
+  }
+
+  // ---------- 连接状态 ----------
+  async function checkConnection() {
+    const pill = $("connPill"), detail = $("connDetail");
+    pill.textContent = "检查中…"; pill.className = "pill warn"; detail.textContent = "";
+    try {
+      const t0 = performance.now();
+      const [live, ready] = await Promise.all([
+        fetch(base() + "/health/live", { cache: "no-store" }),
+        fetch(base() + "/health/ready", { cache: "no-store" })
+      ]);
+      const ms = Math.round(performance.now() - t0);
+      if (live.ok && ready.ok) {
+        pill.textContent = "已连接"; pill.className = "pill ok";
+        detail.textContent = "存活 UP · 就绪 READY · " + ms + "ms";
+      } else {
+        pill.textContent = "状态异常"; pill.className = "pill warn";
+        detail.textContent = "live=" + live.status + " ready=" + ready.status;
+      }
+    } catch (e) {
+      pill.textContent = "连接失败"; pill.className = "pill err";
+      detail.textContent = "无法访问 " + base() + "（" + (e && e.message ? e.message : e) + "）";
+    }
+  }
+
+  // ---------- 订单：创建 ----------
+  function nextOrderId() {
+    return Date.now();
+  }
+  function syncOrderDefaults() {
+    if (!$("orderId").value) $("orderId").value = nextOrderId();
+    $("orderOwner").value = $("userId").value.trim() || "alice";
+  }
+  async function createOrder() {
+    const out = $("createResult");
+    const body = {
+      id: Number($("orderId").value),
+      owner_user_id: $("orderOwner").value.trim() || $("userId").value.trim() || "alice",
+      amount: Number($("orderAmount").value),
+      status: $("orderStatus").value,
+      internal_note: $("orderNote").value
+    };
+    if (!Number.isFinite(body.id)) { alert("订单 ID 必须是数字"); return; }
+    try {
+      const r = await fetch(base() + "/api/t_order", {
+        method: "POST", headers: headers({ "Content-Type": "application/json" }),
+        body: JSON.stringify(body)
+      });
+      const text = await r.text();
+      out.style.display = "block";
+      out.textContent = "HTTP " + r.status + "\n" + pretty(text);
+      if (r.ok) { $("orderId").value = body.id + 1; loadOrders(); }
+    } catch (e) {
+      out.style.display = "block";
+      out.textContent = "请求失败: " + (e && e.message ? e.message : e);
+    }
+  }
+
+  // ---------- 订单：列表 / 删除 ----------
+  let lastOrders = [];
+  function renderOrders(orders) {
+    const filter = ($("filterText").value || "").trim().toLowerCase();
+    const body = $("orderBody");
+    body.textContent = "";
+    const shown = orders.filter((o) => !filter ||
+      String(o.id).toLowerCase().includes(filter) ||
+      String(o.owner_user_id || "").toLowerCase().includes(filter) ||
+      String(o.status || "").toLowerCase().includes(filter));
+    for (const o of shown) {
+      const tr = document.createElement("tr");
+      for (const v of [o.id, o.tenant_id, o.owner_user_id, o.amount, o.status, o.internal_note]) {
+        const td = document.createElement("td");
+        td.textContent = v === undefined || v === null ? "" : String(v);
+        tr.appendChild(td);
+      }
+      const td = document.createElement("td");
+      const btn = document.createElement("button");
+      btn.className = "ghost"; btn.textContent = "删除";
+      btn.addEventListener("click", () => deleteOrder(o.id));
+      td.appendChild(btn); tr.appendChild(td);
+      body.appendChild(tr);
+    }
+    $("listSummary").textContent = "共 " + orders.length + " 条" + (filter ? "，过滤后 " + shown.length + " 条" : "");
+  }
+  async function loadOrders() {
+    try {
+      const r = await fetch(base() + "/api/t_order", { headers: headers(), cache: "no-store" });
+      if (!r.ok) { $("listSummary").textContent = "加载失败 HTTP " + r.status; return; }
+      const arr = await r.json();
+      lastOrders = Array.isArray(arr) ? arr : [];
+      renderOrders(lastOrders);
+    } catch (e) {
+      $("listSummary").textContent = "加载失败: " + (e && e.message ? e.message : e);
+    }
+  }
+  async function deleteOrder(id) {
+    try {
+      const r = await fetch(base() + "/api/t_order/" + encodeURIComponent(id),
+        { method: "DELETE", headers: headers() });
+      if (r.ok || r.status === 404) loadOrders();
+      else alert("删除失败 HTTP " + r.status);
+    } catch (e) { alert("删除失败: " + (e && e.message ? e.message : e)); }
+  }
+  async function deleteAllOrders() {
+    if (!confirm("确认删除当前列表中的全部订单？")) return;
+    $("btnDeleteAll").disabled = true;
+    for (const o of lastOrders) {
+      if (running) break;
+      try {
+        await fetch(base() + "/api/t_order/" + encodeURIComponent(o.id), { method: "DELETE", headers: headers() });
+      } catch (e) { /* 继续 */ }
+    }
+    $("btnDeleteAll").disabled = false;
+    loadOrders();
+  }
+
+  // ---------- 浏览器内批量模拟 ----------
+  let running = false;
+  let abortFlag = false;
+  function percentile(sorted, p) {
+    if (!sorted.length) return 0;
+    const idx = Math.min(sorted.length - 1, Math.floor(p * (sorted.length - 1)));
+    return sorted[idx];
+  }
+  async function runBulk() {
+    if (running) return;
+    const total = Math.max(1, Math.min(5000, Number($("bulkCount").value) || 1));
+    const concurrency = Math.max(1, Math.min(16, Number($("bulkConcurrency").value) || 2));
+    const delay = Math.max(0, Number($("bulkDelay").value) || 0);
+    const startId = Number($("bulkStartId").value) || Date.now();
+    running = true; abortFlag = false;
+    $("btnBulk").disabled = true; $("btnBulkStop").disabled = false;
+    const t0 = performance.now();
+    let done = 0, ok = 0, fail = 0;
+    const latencies = [];
+    const user = $("userId").value.trim() || "alice";
+    const h = headers({ "Content-Type": "application/json" });
+    const bar = $("bulkBar");
+    const ui = () => {
+      $("bulkDone").textContent = done + " / " + total;
+      $("bulkOk").textContent = String(ok);
+      $("bulkFail").textContent = String(fail);
+      $("bulkBar").style.width = (total ? (done / total * 100) : 0).toFixed(1) + "%";
+    };
+    const updateStats = () => {
+      const sorted = latencies.slice().sort((a, b) => a - b);
+      const sum = sorted.reduce((a, b) => a + b, 0);
+      const elapsed = Math.max(1, performance.now() - t0);
+      $("bulkAvg").textContent = sorted.length ? (sum / sorted.length).toFixed(1) + "ms" : "-";
+      $("bulkP95").textContent = sorted.length ? percentile(sorted, 0.95).toFixed(1) + "ms" : "-";
+      $("bulkQps").textContent = (done / (elapsed / 1000)).toFixed(1);
+    };
+    ui();
+    let next = 0;
+    async function worker() {
+      while (!abortFlag) {
+        const i = next++;
+        if (i >= total) return;
+        const payload = {
+          id: startId + i,
+          owner_user_id: user,
+          amount: Math.round((Math.random() * 990 + 10) * 100) / 100,
+          status: Math.random() < 0.8 ? "PENDING" : "PAID"
+        };
+        const s = performance.now();
+        try {
+          const r = await fetch(base() + "/api/t_order", {
+            method: "POST", headers: h, body: JSON.stringify(payload)
+          });
+          latencies.push(performance.now() - s);
+          if (r.ok) ok++; else fail++;
+        } catch (e) {
+          latencies.push(performance.now() - s);
+          fail++;
+        }
+        done++;
+        ui();
+        if (done % 5 === 0) updateStats();
+        if (delay > 0) await new Promise((res) => setTimeout(res, delay));
+      }
+    }
+    const workers = [];
+    for (let w = 0; w < concurrency; w++) workers.push(worker());
+    await Promise.all(workers);
+    updateStats();
+    $("bulkBar").style.width = "100%";
+    running = false;
+    $("btnBulk").disabled = false; $("btnBulkStop").disabled = true;
+    if (ok > 0 && !abortFlag) loadOrders();
+  }
+  function stopBulk() { abortFlag = true; }
+
+  // ---------- 治理端点 ----------
+  function pretty(text) {
+    try { return JSON.stringify(JSON.parse(text), null, 2); } catch (e) { return text; }
+  }
+  function parseMetrics(text) {
+    const map = {};
+    for (const line of text.split(/\r?\n/)) {
+      if (!line || line.startsWith("#")) continue;
+      const idx = line.lastIndexOf(" ");
+      if (idx > 0) map[line.slice(0, idx)] = line.slice(idx + 1);
+    }
+    return map;
+  }
+  async function fetchEndpoint(path) {
+    const out = $("govOutput");
+    out.style.display = "block";
+    out.textContent = "加载中…";
+    try {
+      const r = await fetch(base() + path, { cache: "no-store" });
+      const text = await r.text();
+      if (path === "/metrics" && r.ok) {
+        const m = parseMetrics(text);
+        const box = $("metricSummary");
+        box.style.display = "flex"; box.textContent = "";
+        const items = [["traffic", m.hyperflow_traffic], ["errors", m.hyperflow_errors],
+          ["error_rate", m.hyperflow_error_rate], ["p99_ms", m.hyperflow_p99_ms],
+          ["saturation", m.hyperflow_saturation]];
+        for (const [k, v] of items) {
+          const d = document.createElement("div");
+          const b = document.createElement("b"); b.textContent = v === undefined ? "-" : v;
+          const s = document.createElement("span"); s.textContent = k;
+          d.appendChild(b); d.appendChild(s); box.appendChild(d);
+        }
+        out.textContent = text;
+      } else {
+        $("metricSummary").style.display = "none";
+        out.textContent = "HTTP " + r.status + "\n" + pretty(text);
+      }
+    } catch (e) {
+      out.textContent = "请求失败: " + (e && e.message ? e.message : e);
+    }
+  }
+
+  // ---------- 绑定事件 ----------
+  loadSettings();
+  syncOrderDefaults();
+  $("btnCheck").addEventListener("click", checkConnection);
+  $("btnSave").addEventListener("click", () => {
+    saveSettings(); syncOrderDefaults(); checkConnection();
+  });
+  $("userId").addEventListener("change", syncOrderDefaults);
+  $("btnCreate").addEventListener("click", createOrder);
+  $("btnRefresh").addEventListener("click", loadOrders);
+  $("btnDeleteAll").addEventListener("click", deleteAllOrders);
+  $("filterText").addEventListener("input", () => renderOrders(lastOrders));
+  $("btnBulk").addEventListener("click", runBulk);
+  $("btnBulkStop").addEventListener("click", stopBulk);
+  document.querySelectorAll("button[data-endpoint]").forEach((b) => {
+    b.addEventListener("click", () => fetchEndpoint(b.getAttribute("data-endpoint")));
+  });
+  checkConnection();
+  loadOrders();
+})();
+</script>
+</body>
+</html>

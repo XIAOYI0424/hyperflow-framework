@@ -126,6 +126,13 @@ public final class HyperFlowServer {
     public static Running start(int port, io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort store,
                                 String storeLabel, java.util.function.BooleanSupplier readyProbe)
             throws IOException {
+        return start(port, store, storeLabel, readyProbe, null, null);
+    }
+
+    /** 启动服务（含可选的 /demo/ 静态测试页目录与可选跨域 Origin；均传 null 表示不启用）。 */
+    public static Running start(int port, io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort store,
+                                String storeLabel, java.util.function.BooleanSupplier readyProbe,
+                                Path webDir, String corsOrigin) throws IOException {
         ExecutionPlan plan = new ModelCompiler().compile(orderModel());
         DataMaskingPolicy masker = new DataMaskingPolicy(
                 Map.of("internal_note", DataMaskingPolicy.DataLevel.SECRET));
@@ -183,6 +190,12 @@ public final class HyperFlowServer {
                 .withTracer(tracer)
                 .withGracefulShutdown(shutdown)
                 .withReadyProbe(readyProbe);
+        if (webDir != null && java.nio.file.Files.isRegularFile(webDir.resolve("index.html"))) {
+            adapter.withStaticSite("/demo/", webDir);
+        }
+        if (corsOrigin != null && !corsOrigin.isBlank()) {
+            adapter.withCors(corsOrigin);
+        }
         adapter.withEndpoint("/compliance", exchange -> {
             Map<String, Object> snapshot = metrics.snapshot();
             long traffic = ((Number) snapshot.getOrDefault("traffic", 0L)).longValue();
@@ -301,10 +314,40 @@ public final class HyperFlowServer {
     public static void main(String[] args) throws Exception {
         int port = args.length > 0 ? Integer.parseInt(args[0]) : 8080;
         Path dataDir = Paths.get(args.length > 1 ? args[1] : "data/hyperflow");
-        Running running = start(port, dataDir);
+        Path webDir = resolveWebDir(args);
+        String corsOrigin = resolveCorsOrigin(args);
+        Running running = start(port, new FileRecordStore(dataDir), "file", () -> true, webDir, corsOrigin);
         System.out.println("HyperFlow server listening on http://127.0.0.1:" + running.port()
-                + " (dataDir=" + dataDir.toAbsolutePath() + ")");
+                + " (dataDir=" + dataDir.toAbsolutePath() + ")"
+                + (webDir != null ? ", demo page at /demo/" : "")
+                + (corsOrigin != null ? ", CORS=" + corsOrigin : ""));
         Runtime.getRuntime().addShutdownHook(new Thread(running::close));
         Thread.currentThread().join();
+    }
+
+    /** 测试页目录：取 args[2]，否则取系统属性 hyperflow.webDir，否则若工作目录存在 web-demo/index.html 则自动使用。 */
+    private static Path resolveWebDir(String[] args) {
+        if (args.length > 2 && !args[2].isBlank()) {
+            return Paths.get(args[2]);
+        }
+        String prop = System.getProperty("hyperflow.webDir");
+        if (prop != null && !prop.isBlank()) {
+            return Paths.get(prop);
+        }
+        Path fallback = Paths.get("web-demo");
+        return java.nio.file.Files.isRegularFile(fallback.resolve("index.html")) ? fallback : null;
+    }
+
+    /** 跨域 Origin：取 args[3]，否则取环境变量 HYPERFLOW_CORS / 系统属性 hyperflow.cors；未配置返回 null（不启用）。 */
+    private static String resolveCorsOrigin(String[] args) {
+        if (args.length > 3 && !args[3].isBlank()) {
+            return args[3];
+        }
+        String env = System.getenv("HYPERFLOW_CORS");
+        if (env != null && !env.isBlank()) {
+            return env;
+        }
+        String prop = System.getProperty("hyperflow.cors");
+        return prop == null || prop.isBlank() ? null : prop;
     }
 }
