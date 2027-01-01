@@ -6,6 +6,7 @@ import io.github.xiaoyi0424.hyperflow.metadata.model.FieldDef;
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldRule;
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldType;
 import io.github.xiaoyi0424.hyperflow.metadata.model.ModelDef;
+import io.github.xiaoyi0424.hyperflow.metadata.model.RelationDef;
 import io.github.xiaoyi0424.hyperflow.metadata.validation.ModelValidator;
 import org.junit.jupiter.api.Test;
 
@@ -95,5 +96,20 @@ class FieldRuleTest {
         ModelDef enumOnNumber = productModel().withFieldRule("price",
                 new FieldRule(null, null, Set.of("A"), null, null, null));
         assertThrows(IllegalArgumentException.class, () -> ModelValidator.validate(enumOnNumber));
+    }
+
+    @Test
+    void relationsAreCompiledAndValidated() {
+        ModelDef withRelation = productModel()
+                .withRelation(RelationDef.oneToMany("items", "Product", "ProductItem", "product_id"));
+        ExecutionPlan plan = new ModelCompiler().compile(withRelation);
+        assertEquals(1, plan.relations().size());
+        assertEquals("product_id", plan.relation("items").orElseThrow().childForeignKey());
+        assertTrue(plan.relation("absent").isEmpty());
+
+        assertThrows(IllegalArgumentException.class, () -> ModelValidator.validate(
+                productModel().withRelation(RelationDef.oneToMany("items", "WrongParent", "Item", "pid"))));
+        assertThrows(IllegalArgumentException.class, () -> ModelValidator.validate(
+                productModel().withRelation(new RelationDef("items", "Product", "Item", "pid", "ghost_key"))));
     }
 }

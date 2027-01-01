@@ -387,6 +387,24 @@ public final class CrudHttpAdapter {
                             return null;
                         });
                 respond(exchange, 204, "");
+            } else if (parts.length == 5 && "GET".equals(method)) {
+                // 一对多关系查询：GET /api/{table}/{id}/{relation}
+                var relationOpt = plan.relation(parts[4]);
+                if (relationOpt.isEmpty()) {
+                    error[0] = true;
+                    respond(exchange, 404, "{\"error\":\"UNKNOWN_RELATION\"}");
+                    return;
+                }
+                var relation = relationOpt.get();
+                ExecutionPlan childPlan = findPlanByModel(relation.childModel()).orElse(null);
+                if (childPlan == null) {
+                    error[0] = true;
+                    respond(exchange, 404, "{\"error\":\"UNKNOWN_CHILD_MODEL\"}");
+                    return;
+                }
+                Object body = pipeline.execute(new CrudCommand(), ctx,
+                        (c, x) -> crudEngine.findChildren(plan, childPlan, relation, parts[3], x));
+                respond(exchange, 200, OpenApiGenerator.toJson(body));
             } else {
                 error[0] = true;
                 respond(exchange, 405, "{\"error\":\"METHOD_NOT_ALLOWED\"}");
@@ -426,6 +444,10 @@ public final class CrudHttpAdapter {
 
     private Optional<ExecutionPlan> findPlanByTable(String tableName) {
         return registeredPlans.stream().filter(p -> p.tableName().equals(tableName)).findFirst();
+    }
+
+    private Optional<ExecutionPlan> findPlanByModel(String modelName) {
+        return registeredPlans.stream().filter(p -> p.modelName().equals(modelName)).findFirst();
     }
 
     private BizContext contextOf(HttpExchange exchange,

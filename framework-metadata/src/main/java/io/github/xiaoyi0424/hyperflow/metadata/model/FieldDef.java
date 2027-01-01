@@ -53,4 +53,8 @@ public record FieldDef(
     public FieldDef withSensitive() {
         return new FieldDef(name, type, primaryKey, nullable, indexed, unique, true, label);
     }
+
+    public FieldDef withUnique() {
+        return new FieldDef(name, type, primaryKey, nullable, indexed, true, sensitive, label);
+    }
 }

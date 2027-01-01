@@ -331,3 +331,10 @@
 - 修复高危 H1：`TokenVerifier.verify()` 返回的 Identity 现为 BizContext 唯一身份来源，启用认证时忽略客户端伪造的 X-User-Id/X-Tenant-Id/X-Data-Perm/X-Column-Perm/X-Roles/X-Env；CrudHttpAdapter 与 HyperFlowApplication 同步修复。
 - 新增 `StageAAIdentityBindingTest`：伪造身份头不得绕过行/租户隔离。
 - 默认构建 215 项全绿。
+
+## 补齐阶段 AB（2027-01-01 · 非主键唯一约束与一对多关系）
+
+- 新增 `RelationDef`（一对多关系元数据）；`ModelDef`/`ExecutionPlan`/`ModelValidator`/`ModelCompiler` 支持关系声明与校验；`ModelConfigLoader` 支持 JSON `relations` 与 `unique` 字段。
+- `CrudEngine` 写入前校验非主键 `unique` 字段重复；新增 `findChildren` 按外键过滤子表并逐条执行权限与脱敏。
+- `CrudHttpAdapter` 新增 `GET /api/{table}/{id}/{relation}` 端点（关系不存在 404）。
+- 新增 `CrudUniqueAndRelationTest`(2)、`FieldRuleTest.relationsAreCompiledAndValidated`、`StageABUniqueRelationTest`(1)；默认 219 项全绿。

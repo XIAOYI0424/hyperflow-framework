@@ -5,6 +5,7 @@ import io.github.xiaoyi0424.hyperflow.metadata.model.FieldDef;
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldRule;
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldType;
 import io.github.xiaoyi0424.hyperflow.metadata.model.ModelDef;
+import io.github.xiaoyi0424.hyperflow.metadata.model.RelationDef;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -99,7 +100,29 @@ public final class ModelConfigLoader {
             fields.add(parseField(asMap(rawField, "field")));
         }
         Map<String, FieldRule> rules = parseRules(map.get("rules"));
-        return new ModelDef(name, version, tenantScoped, dataPermField, cacheTtlSec, fields, rules);
+        List<RelationDef> relations = parseRelations(name, map.get("relations"));
+        return new ModelDef(name, version, tenantScoped, dataPermField, cacheTtlSec,
+                fields, rules, relations);
+    }
+
+    private static List<RelationDef> parseRelations(String parentModel, Object rawRelations) {
+        if (rawRelations == null) {
+            return List.of();
+        }
+        if (!(rawRelations instanceof List<?> list)) {
+            throw new IllegalArgumentException("Model relations must be a JSON array: " + parentModel);
+        }
+        List<RelationDef> out = new ArrayList<>();
+        for (Object raw : list) {
+            Map<String, Object> map = asMap(raw, "relation");
+            out.add(new RelationDef(
+                    requiredString(map, "name"),
+                    parentModel,
+                    requiredString(map, "childModel"),
+                    requiredString(map, "childForeignKey"),
+                    stringValue(map.get("parentKey"))));
+        }
+        return out;
     }
 
     private static FieldDef parseField(Map<String, Object> map) {

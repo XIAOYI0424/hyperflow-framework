@@ -38,6 +38,24 @@ public final class ModelValidator {
             throw new IllegalArgumentException("tenantScoped model requires tenant_id field: " + model.name());
         }
         validateRules(model, byName);
+        validateRelations(model, byName);
+    }
+
+    private static void validateRelations(ModelDef model, Map<String, FieldDef> byName) {
+        Set<String> relationNames = new HashSet<>();
+        for (var relation : model.relations()) {
+            if (!relationNames.add(relation.name())) {
+                throw new IllegalArgumentException("Duplicate relation: " + relation.name());
+            }
+            if (!relation.parentModel().equals(model.name())) {
+                throw new IllegalArgumentException(
+                        "Relation parentModel must equal model name: " + relation.name());
+            }
+            if (!byName.containsKey(relation.parentKey())) {
+                throw new IllegalArgumentException(
+                        "Relation parentKey not in parent fields: " + relation.parentKey());
+            }
+        }
     }
 
     private static void validateRules(ModelDef model, Map<String, FieldDef> byName) {

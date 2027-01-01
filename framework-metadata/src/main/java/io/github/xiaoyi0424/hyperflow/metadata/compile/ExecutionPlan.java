@@ -2,6 +2,7 @@ package io.github.xiaoyi0424.hyperflow.metadata.compile;
 
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldDef;
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldRule;
+import io.github.xiaoyi0424.hyperflow.metadata.model.RelationDef;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -24,17 +25,26 @@ public final class ExecutionPlan {
     private final String dataPermField;
     private final long cacheTtlSec;
     private final Map<String, FieldRule> fieldRules;
+    private final List<RelationDef> relations;
 
     public ExecutionPlan(String modelName, int version, String tableName, String ddl,
                          List<FieldDef> fields, String primaryKey, boolean tenantScoped,
                          String dataPermField, long cacheTtlSec) {
         this(modelName, version, tableName, ddl, fields, primaryKey, tenantScoped,
-                dataPermField, cacheTtlSec, Map.of());
+                dataPermField, cacheTtlSec, Map.of(), List.of());
     }
 
     public ExecutionPlan(String modelName, int version, String tableName, String ddl,
                          List<FieldDef> fields, String primaryKey, boolean tenantScoped,
                          String dataPermField, long cacheTtlSec, Map<String, FieldRule> fieldRules) {
+        this(modelName, version, tableName, ddl, fields, primaryKey, tenantScoped,
+                dataPermField, cacheTtlSec, fieldRules, List.of());
+    }
+
+    public ExecutionPlan(String modelName, int version, String tableName, String ddl,
+                         List<FieldDef> fields, String primaryKey, boolean tenantScoped,
+                         String dataPermField, long cacheTtlSec, Map<String, FieldRule> fieldRules,
+                         List<RelationDef> relations) {
         this.modelName = modelName;
         this.version = version;
         this.tableName = tableName;
@@ -49,6 +59,7 @@ public final class ExecutionPlan {
         this.dataPermField = dataPermField;
         this.cacheTtlSec = cacheTtlSec;
         this.fieldRules = fieldRules == null ? Map.of() : Map.copyOf(fieldRules);
+        this.relations = relations == null ? List.of() : List.copyOf(relations);
     }
 
     public String modelName() {
@@ -97,6 +108,14 @@ public final class ExecutionPlan {
 
     public Optional<FieldRule> fieldRule(String fieldName) {
         return Optional.ofNullable(fieldRules.get(fieldName));
+    }
+
+    public List<RelationDef> relations() {
+        return relations;
+    }
+
+    public Optional<RelationDef> relation(String name) {
+        return relations.stream().filter(r -> r.name().equals(name)).findFirst();
     }
 
     /** 列级权限：返回允许对外暴露的字段名（排除 sensitive 字段）。 */

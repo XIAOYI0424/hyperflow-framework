@@ -4,6 +4,7 @@ import io.github.xiaoyi0424.hyperflow.domain.context.BizContext;
 import io.github.xiaoyi0424.hyperflow.metadata.compile.ExecutionPlan;
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldDef;
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldRule;
+import io.github.xiaoyi0424.hyperflow.metadata.model.RelationDef;
 import io.github.xiaoyi0424.hyperflow.spi.cache.CachePort;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
 import io.github.xiaoyi0424.hyperflow.spi.governance.FieldMasker;
@@ -56,9 +57,51 @@ public final class CrudEngine {
         if (id == null) {
             throw new IllegalArgumentException("Missing primary key: " + plan.primaryKey());
         }
+        validateUniqueConstraints(plan, record);
         store.insert(plan.tableName(), String.valueOf(id), record);
         evictCache(plan, id);
         return project(plan, record, ctx);
+    }
+
+    /** 非主键唯一约束运行时校验：扫描表内已有记录，任一 unique 字段重复即拒绝。 */
+    private void validateUniqueConstraints(ExecutionPlan plan, Map<String, Object> record) {
+        java.util.List<FieldDef> uniqueFields = new ArrayList<>();
+        for (FieldDef field : plan.fields().values()) {
+            if (field.unique() && !field.primaryKey()) {
+                uniqueFields.add(field);
+            }
+        }
+        if (uniqueFields.isEmpty()) {
+            return;
+        }
+        for (Map<String, Object> existing : store.findAll(plan.tableName())) {
+            for (FieldDef field : uniqueFields) {
+                Object incoming = record.get(field.name());
+                if (incoming != null && java.util.Objects.equals(incoming, existing.get(field.name()))) {
+                    throw new IllegalArgumentException(
+                            "Duplicate unique field: " + field.name() + " = " + incoming);
+                }
+            }
+        }
+    }
+
+    /** 一对多关系查询：按父记录主键值过滤子表外键，并逐条执行权限过滤与出口投影。 */
+    public List<Map<String, Object>> findChildren(ExecutionPlan parentPlan, ExecutionPlan childPlan,
+                                                   RelationDef relation, Object parentId, BizContext ctx) {
+        Object parentKey = findById(parentPlan, parentId, ctx)
+                .orElseThrow(() -> new IllegalArgumentException("Parent not found or forbidden: " + parentId))
+                .get(relation.parentKey());
+        if (parentKey == null) {
+            return List.of();
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> rec : store.findAll(childPlan.tableName())) {
+            if (java.util.Objects.equals(String.valueOf(rec.get(relation.childForeignKey())),
+                    String.valueOf(parentKey)) && allowed(childPlan, rec, ctx)) {
+                result.add(project(childPlan, rec, ctx));
+            }
+        }
+        return List.copyOf(result);
     }
 
     public Optional<Map<String, Object>> findById(ExecutionPlan plan, Object id, BizContext ctx) {

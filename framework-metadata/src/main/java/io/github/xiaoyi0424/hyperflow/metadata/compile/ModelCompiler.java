@@ -22,7 +22,7 @@ public final class ModelCompiler {
         return new ExecutionPlan(
                 model.name(), model.version(), tableName, ddl, model.fields(),
                 primaryKey, model.tenantScoped(), model.dataPermField(), model.cacheTtlSec(),
-                model.fieldRules());
+                model.fieldRules(), model.relations());
     }
 
     private String generateDdl(String tableName, ModelDef model) {
