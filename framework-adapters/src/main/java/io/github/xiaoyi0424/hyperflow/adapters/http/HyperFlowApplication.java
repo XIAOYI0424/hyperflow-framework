@@ -258,6 +258,10 @@ public final class HyperFlowApplication {
                     adapter.withStaticSite(site.getKey(), dir);
                 }
             }
+            Path adminDir = Path.of("web-admin");
+            if (!staticSites.containsKey("/admin/") && Files.isRegularFile(adminDir.resolve("index.html"))) {
+                adapter.withStaticSite("/admin/", adminDir);
+            }
             for (Map.Entry<String, HttpHandler> endpoint : extraEndpoints.entrySet()) {
                 adapter.withEndpoint(endpoint.getKey(), endpoint.getValue());
             }

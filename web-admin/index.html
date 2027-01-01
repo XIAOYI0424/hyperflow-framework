@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HyperFlow 管理界面</title>
+<style>
+  :root { --bg:#f4f6fb; --card:#fff; --ink:#1f2733; --muted:#6b7688; --line:#e3e8f0;
+          --brand:#3b5bdb; --ok:#2f9e44; --err:#e03131; --warn:#e67700; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+         background:var(--bg); color:var(--ink); font-size:14px; }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:12px 20px;
+           display:flex; align-items:center; gap:14px; flex-wrap:wrap; position:sticky; top:0; z-index:5; }
+  header h1 { font-size:16px; margin:0; color:var(--brand); }
+  .pill { padding:2px 10px; border-radius:999px; font-size:12px; border:1px solid var(--line); color:var(--muted); }
+  .pill.ok { color:var(--ok); border-color:var(--ok); } .pill.err { color:var(--err); border-color:var(--err); }
+  main { max-width:1280px; margin:0 auto; padding:16px 20px 48px; display:grid; gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .card h2 { font-size:14px; margin:0 0 10px; color:var(--brand); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
+  input,select,button { font:inherit; }
+  input,select { background:#fff; color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  button { background:var(--brand); color:#fff; border:none; border-radius:6px; padding:7px 13px; cursor:pointer; }
+  button:hover { filter:brightness(1.08); }
+  button.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  button.danger { background:var(--err); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .tab { padding:6px 12px; border:1px solid var(--line); border-radius:6px; background:#fff; cursor:pointer; color:var(--ink); }
+  .tab.active { background:var(--brand); color:#fff; border-color:var(--brand); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th,td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; }
+  th { color:var(--muted); font-weight:500; }
+  .muted { color:var(--muted); font-size:12px; }
+  .badge { display:inline-block; font-size:11px; padding:1px 6px; border-radius:4px; margin-right:4px;
+           background:#edf2ff; color:var(--brand); }
+  .badge.pk { background:#ebfbee; color:var(--ok); } .badge.uq { background:#fff4e6; color:var(--warn); }
+  .badge.st { background:#fff0f0; color:var(--err); }
+  .table-wrap { overflow:auto; max-height:360px; margin-top:8px; }
+  .msg { padding:8px 12px; border-radius:6px; margin-top:8px; display:none; font-size:13px; }
+  .msg.ok { display:block; background:#ebfbee; color:var(--ok); }
+  .msg.err { display:block; background:#fff0f0; color:var(--err); }
+  pre { background:#f8f9fc; border:1px solid var(--line); border-radius:6px; padding:10px; overflow:auto;
+        max-height:300px; margin:8px 0 0; font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>HyperFlow 管理界面</h1>
+  <span id="connPill" class="pill">未连接</span>
+  <span class="muted" id="connDetail"></span>
+</header>
+
+<main>
+  <section class="card">
+    <h2>连接设置</h2>
+    <div class="row">
+      <label>API 根地址 <input id="baseUrl" style="min-width:210px" /></label>
+      <label>令牌（开启认证时填写） <input id="apiToken" type="password" placeholder="Bearer token" /></label>
+      <label>租户 <input id="tenantId" value="t1" /></label>
+      <label>用户 <input id="userId" value="alice" /></label>
+      <label>数据权限 <select id="dataPerm"><option value="all">all</option><option value="self">self</option><option value="tenant">tenant</option></select></label>
+      <label>列权限 <select id="columnPerm"><option value="all">all</option><option value="base">base</option></select></label>
+      <button id="btnConnect">连接并加载元数据</button>
+    </div>
+    <div class="msg" id="msg"></div>
+  </section>
+
+  <section class="card">
+    <h2>模型与数据（元数据驱动）</h2>
+    <div class="tabs" id="modelTabs"></div>
+    <div id="schemaInfo" class="muted"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="btnRefresh">刷新列表</button>
+      <button id="btnNew" class="ghost">新建记录</button>
+      <button id="btnDeleteAll" class="danger">清空当前列表</button>
+    </div>
+    <div id="formBox" style="display:none; margin-top:10px; padding:10px; border:1px solid var(--line); border-radius:6px;">
+      <h3 style="margin:0 0 8px; font-size:13px" id="formTitle">新建记录</h3>
+      <div class="row" id="formFields"></div>
+      <div class="row" style="margin-top:8px"><button id="btnSave">保存</button><button id="btnCancel" class="ghost">取消</button></div>
+    </div>
+    <div class="table-wrap"><table><thead id="tableHead"></thead><tbody id="tableBody"></tbody></table></div>
+    <div id="relBox" style="margin-top:10px"></div>
+  </section>
+
+  <section class="card">
+    <h2>治理端点</h2>
+    <div class="row" id="govBtns"></div>
+    <pre id="govOutput" style="display:none"></pre>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const KEY = "hf-admin-settings";
+  let schemas = {};        // modelName -> schema
+  let tableByModel = {};   // modelName -> table
+  let current = null;      // current modelName
+  let rows = [];
+
+  function defaultBase() {
+    return (location.protocol === "http:" || location.protocol === "https:")
+      ? location.origin : "http://127.0.0.1:8080";
+  }
+  function loadSettings() {
+    let s = {}; try { s = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { s = {}; }
+    $("baseUrl").value = s.base || defaultBase();
+    if (s.token) $("apiToken").value = s.token;
+    if (s.tenant) $("tenantId").value = s.tenant;
+    if (s.user) $("userId").value = s.user;
+    if (s.dataPerm) $("dataPerm").value = s.dataPerm;
+    if (s.columnPerm) $("columnPerm").value = s.columnPerm;
+  }
+  function saveSettings() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        base: $("baseUrl").value.trim(), token: $("apiToken").value.trim(),
+        tenant: $("tenantId").value.trim(), user: $("userId").value.trim(),
+        dataPerm: $("dataPerm").value, columnPerm: $("columnPerm").value
+      }));
+    } catch (e) { /* ignore */ }
+  }
+  function base() { let b = $("baseUrl").value.trim() || defaultBase(); return b.endsWith("/") ? b.slice(0,-1) : b; }
+  function headers(extra) {
+    const h = {
+      "X-Tenant-Id": $("tenantId").value.trim() || "t1",
+      "X-User-Id": $("userId").value.trim() || "alice",
+      "X-Data-Perm": $("dataPerm").value,
+      "X-Column-Perm": $("columnPerm").value
+    };
+    const t = $("apiToken").value.trim();
+    if (t) h["Authorization"] = "Bearer " + t;
+    return Object.assign(h, extra || {});
+  }
+  function msg(text, ok) {
+    const el = $("msg");
+    el.textContent = text;
+    el.className = "msg " + (ok ? "ok" : "err");
+  }
+  async function api(path, options) {
+    const opt = Object.assign({ headers: headers(options && options.json ? {"Content-Type":"application/json"} : {}) }, options || {});
+    const r = await fetch(base() + path, opt);
+    const text = await r.text();
+    return { status: r.status, text, body: tryJson(text) };
+  }
+  function tryJson(text) { try { return JSON.parse(text); } catch (e) { return text; } }
+  function pretty(v) { return typeof v === "string" ? v : JSON.stringify(v, null, 2); }
+
+  async function connect() {
+    saveSettings();
+    try {
+      const live = await api("/health/live", { method: "GET" });
+      const ready = await api("/health/ready", { method: "GET" });
+      if (live.status === 200 && ready.status === 200) {
+        $("connPill").textContent = "已连接"; $("connPill").className = "pill ok";
+        $("connDetail").textContent = "live UP · ready READY";
+      } else {
+        $("connPill").textContent = "异常"; $("connPill").className = "pill err";
+        $("connDetail").textContent = "live=" + live.status + " ready=" + ready.status;
+      }
+      const openapi = await api("/openapi.json", { method: "GET" });
+      if (openapi.status !== 200) throw new Error("加载 /openapi.json 失败 HTTP " + openapi.status);
+      schemas = openapi.body.components.schemas;
+      tableByModel = {};
+      for (const [name, s] of Object.entries(schemas)) tableByModel[name] = s["x-table"] || ("t_" + name.toLowerCase());
+      const names = Object.keys(schemas);
+      if (!names.length) { msg("服务未声明任何模型", false); return; }
+      if (!current || !schemas[current]) current = names[0];
+      renderTabs(names);
+      msg("已加载 " + names.length + " 个模型：" + names.join(", "), true);
+      await loadCurrent();
+    } catch (e) {
+      $("connPill").textContent = "连接失败"; $("connPill").className = "pill err";
+      $("connDetail").textContent = "";
+      msg("连接失败：" + (e && e.message ? e.message : e), false);
+    }
+  }
+  function renderTabs(names) {
+    const box = $("modelTabs"); box.textContent = "";
+    for (const name of names) {
+      const b = document.createElement("button");
+      b.className = "tab" + (name === current ? " active" : "");
+      b.textContent = name + " (" + tableByModel[name] + ")";
+      b.addEventListener("click", () => { current = name; renderTabs(names); loadCurrent(); });
+      box.appendChild(b);
+    }
+  }
+  function fieldsOf(schema) { return Object.entries(schema.properties || {}); }
+  function renderSchemaInfo() {
+    const s = schemas[current];
+    const info = $("schemaInfo"); info.textContent = "";
+    const pk = s["x-primaryKey"] || "id";
+    const unique = s["x-unique"] || [];
+    const relations = s["x-relations"] || [];
+    const line = document.createElement("div");
+    line.innerHTML = "主键 <span class='badge pk'>" + pk + "</span> "
+      + unique.map(u => "唯一 <span class='badge uq'>" + u + "</span>").join(" ")
+      + relations.map(r => "关系 <span class='badge'>" + r.name + " → " + r.childModel + "(" + r.childForeignKey + ")</span>").join(" ");
+    info.appendChild(line);
+    for (const [name, f] of fieldsOf(s)) {
+      const badges = [];
+      if (f.primaryKey) badges.push("PK");
+      if (f.required) badges.push("必填");
+      if (f.unique && !f.primaryKey) badges.push("唯一");
+      if (f.sensitive) badges.push("敏感/脱敏");
+      if (f.rule) badges.push("规则:" + Object.keys(f.rule).join(","));
+      const span = document.createElement("span");
+      span.className = "badge";
+      span.textContent = name + ":" + f.type + (badges.length ? " [" + badges.join("/") + "]" : "");
+      info.appendChild(span);
+    }
+  }
+  async function loadCurrent() {
+    if (!current) return;
+    renderSchemaInfo();
+    $("relBox").textContent = "";
+    const table = tableByModel[current];
+    const res = await api("/api/" + table, { method: "GET" });
+    if (res.status !== 200) { msg("读取 " + table + " 失败 HTTP " + res.status + " " + res.text, false); rows = []; }
+    else rows = Array.isArray(res.body) ? res.body : [];
+    renderTable();
+  }
+  function renderTable() {
+    const fields = fieldsOf(schemas[current]).map(([n]) => n);
+    const thead = $("tableHead"); thead.textContent = "";
+    const tr = document.createElement("tr");
+    for (const f of fields) { const th = document.createElement("th"); th.textContent = f; tr.appendChild(th); }
+    const th2 = document.createElement("th"); th2.textContent = "操作"; tr.appendChild(th2);
+    thead.appendChild(tr);
+    const body = $("tableBody"); body.textContent = "";
+    for (const row of rows) {
+      const r = document.createElement("tr");
+      for (const f of fields) {
+        const td = document.createElement("td");
+        td.textContent = row[f] === undefined || row[f] === null ? "" : String(row[f]);
+        r.appendChild(td);
+      }
+      const td = document.createElement("td");
+      const rels = schemas[current]["x-relations"] || [];
+      for (const rel of rels) {
+        const b = document.createElement("button"); b.className = "ghost"; b.textContent = "查看" + rel.name;
+        b.addEventListener("click", () => showRelation(row, rel));
+        td.appendChild(b);
+      }
+      const del = document.createElement("button"); del.className = "danger"; del.textContent = "删除";
+      del.addEventListener("click", () => deleteRow(row));
+      td.appendChild(del);
+      r.appendChild(td);
+      body.appendChild(r);
+    }
+  }
+  async function deleteRow(row) {
+    const table = tableByModel[current];
+    const pk = schemas[current]["x-primaryKey"] || "id";
+    const res = await api("/api/" + table + "/" + encodeURIComponent(row[pk]), { method: "DELETE" });
+    if (res.status === 204 || res.status === 200) { msg("已删除 " + row[pk], true); await loadCurrent(); }
+    else msg("删除失败 HTTP " + res.status + " " + res.text, false);
+  }
+  async function showRelation(row, rel) {
+    const table = tableByModel[current];
+    const pk = schemas[current]["x-primaryKey"] || "id";
+    const res = await api("/api/" + table + "/" + encodeURIComponent(row[pk]) + "/" + rel.name, { method: "GET" });
+    const box = $("relBox"); box.textContent = "";
+    const title = document.createElement("div"); title.className = "muted";
+    title.textContent = rel.name + " (" + rel.childModel + " where " + rel.childForeignKey + " = " + row[pk] + ")";
+    box.appendChild(title);
+    const pre = document.createElement("pre");
+    pre.textContent = "HTTP " + res.status + "\n" + pretty(res.body);
+    box.appendChild(pre);
+  }
+  function openForm() {
+    const s = schemas[current];
+    const pk = s["x-primaryKey"] || "id";
+    const box = $("formBox"); box.style.display = "block";
+    $("formTitle").textContent = "新建 " + current + " (" + tableByModel[current] + ")";
+    const fields = $("formFields"); fields.textContent = "";
+    for (const [name, f] of fieldsOf(s)) {
+      const label = document.createElement("label");
+      label.textContent = name + (f.required ? " *" : "") + (f.unique ? " (唯一)" : "");
+      const input = document.createElement("input");
+      input.dataset.field = name;
+      input.dataset.type = f.type;
+      if (name === pk) input.value = String(Date.now());
+      label.appendChild(input);
+      fields.appendChild(label);
+    }
+  }
+  async function saveForm() {
+    const s = schemas[current];
+    const pk = s["x-primaryKey"] || "id";
+    const body = {};
+    for (const input of $("formFields").querySelectorAll("input")) {
+      const val = input.value.trim();
+      if (!val) continue;
+      body[input.dataset.field] = input.dataset.type === "integer" ? Number(val)
+        : input.dataset.type === "number" ? Number(val)
+        : input.dataset.type === "boolean" ? (val === "true") : val;
+    }
+    const res = await api("/api/" + tableByModel[current], { method: "POST", json: true,
+      body: JSON.stringify(body) });
+    if (res.status === 201) { $("formBox").style.display = "none"; msg("创建成功", true); await loadCurrent(); }
+    else msg("创建失败 HTTP " + res.status + " " + res.text, false);
+  }
+  async function deleteAll() {
+    if (!confirm("确认删除当前列表全部 " + rows.length + " 条记录？")) return;
+    const table = tableByModel[current];
+    const pk = schemas[current]["x-primaryKey"] || "id";
+    for (const r of rows) await api("/api/" + table + "/" + encodeURIComponent(r[pk]), { method: "DELETE" });
+    msg("已清空 " + rows.length + " 条", true);
+    await loadCurrent();
+  }
+  async function fetchGov(path) {
+    const out = $("govOutput"); out.style.display = "block"; out.textContent = "加载中…";
+    const res = await api(path, { method: "GET" });
+    out.textContent = "HTTP " + res.status + "\n" + pretty(res.body);
+  }
+
+  loadSettings();
+  $("btnConnect").addEventListener("click", connect);
+  $("btnRefresh").addEventListener("click", loadCurrent);
+  $("btnNew").addEventListener("click", openForm);
+  $("btnSave").addEventListener("click", saveForm);
+  $("btnCancel").addEventListener("click", () => $("formBox").style.display = "none");
+  $("btnDeleteAll").addEventListener("click", deleteAll);
+  const endpoints = ["/metrics","/compliance","/tuning","/query-plan","/audit/architecture","/adr","/knowledge","/openapi.json"];
+  const gov = $("govBtns");
+  for (const ep of endpoints) {
+    const b = document.createElement("button"); b.className = "ghost"; b.textContent = ep;
+    b.addEventListener("click", () => fetchGov(ep)); gov.appendChild(b);
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

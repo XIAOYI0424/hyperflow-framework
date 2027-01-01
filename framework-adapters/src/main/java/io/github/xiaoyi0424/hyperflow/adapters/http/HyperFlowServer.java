@@ -202,6 +202,10 @@ public final class HyperFlowServer {
         if (webDir != null && java.nio.file.Files.isRegularFile(webDir.resolve("index.html"))) {
             adapter.withStaticSite("/demo/", webDir);
         }
+        Path adminDir = Paths.get("web-admin");
+        if (java.nio.file.Files.isRegularFile(adminDir.resolve("index.html"))) {
+            adapter.withStaticSite("/admin/", adminDir);
+        }
         if (corsOrigin != null && !corsOrigin.isBlank()) {
             adapter.withCors(corsOrigin);
         }

@@ -338,3 +338,10 @@
 - `CrudEngine` 写入前校验非主键 `unique` 字段重复；新增 `findChildren` 按外键过滤子表并逐条执行权限与脱敏。
 - `CrudHttpAdapter` 新增 `GET /api/{table}/{id}/{relation}` 端点（关系不存在 404）。
 - 新增 `CrudUniqueAndRelationTest`(2)、`FieldRuleTest.relationsAreCompiledAndValidated`、`StageABUniqueRelationTest`(1)；默认 219 项全绿。
+
+## 补齐阶段 AC（2027-01-01 · 元数据驱动管理界面）
+
+- 新增 `web-admin/index.html` 单文件管理界面（零外部依赖）：由 `/openapi.json` 元数据驱动模型标签、字段表单、唯一/规则提示、CRUD、一对多关系钻取、令牌认证与治理端点面板。
+- `OpenApiGenerator` 扩展输出 `x-table`/`x-primaryKey`/`x-unique`/`x-relations` 与字段规则元数据。
+- `HyperFlowServer` 与 `HyperFlowApplication` 自动托管 `web-admin/` 到 `/admin/`。
+- 新增 `StageACOpenApiMetadataTest`；默认 220 项全绿。

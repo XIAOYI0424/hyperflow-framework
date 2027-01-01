@@ -2,6 +2,8 @@ package io.github.xiaoyi0424.hyperflow.adapters.http;
 
 import io.github.xiaoyi0424.hyperflow.metadata.compile.ExecutionPlan;
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldDef;
+import io.github.xiaoyi0424.hyperflow.metadata.model.FieldRule;
+import io.github.xiaoyi0424.hyperflow.metadata.model.RelationDef;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -18,9 +20,40 @@ public final class OpenApiGenerator {
             String path = "/api/" + plan.tableName();
             Map<String, Object> props = new LinkedHashMap<>();
             for (FieldDef f : plan.fields().values()) {
-                props.put(f.name(), Map.of("type", jsonType(f), "description", f.label()));
+                Map<String, Object> fieldMeta = new LinkedHashMap<>();
+                fieldMeta.put("type", jsonType(f));
+                fieldMeta.put("description", f.label());
+                fieldMeta.put("required", !f.nullable() && !f.primaryKey());
+                fieldMeta.put("primaryKey", f.primaryKey());
+                fieldMeta.put("unique", f.unique());
+                fieldMeta.put("sensitive", f.sensitive());
+                FieldRule rule = plan.fieldRules().get(f.name());
+                if (rule != null) {
+                    Map<String, Object> ruleMeta = new LinkedHashMap<>();
+                    if (rule.min() != null) ruleMeta.put("min", rule.min());
+                    if (rule.max() != null) ruleMeta.put("max", rule.max());
+                    if (!rule.enumValues().isEmpty()) ruleMeta.put("enum", rule.enumValues());
+                    if (rule.pattern() != null) ruleMeta.put("pattern", rule.pattern());
+                    if (rule.minLength() != null) ruleMeta.put("minLength", rule.minLength());
+                    if (rule.maxLength() != null) ruleMeta.put("maxLength", rule.maxLength());
+                    fieldMeta.put("rule", ruleMeta);
+                }
+                props.put(f.name(), fieldMeta);
             }
-            schemas.put(plan.modelName(), Map.of("type", "object", "properties", props));
+            List<Map<String, Object>> relationMeta = new ArrayList<>();
+            for (RelationDef r : plan.relations()) {
+                relationMeta.add(Map.of("name", r.name(), "childModel", r.childModel(),
+                        "childForeignKey", r.childForeignKey(), "parentKey", r.parentKey()));
+            }
+            Map<String, Object> schema = new LinkedHashMap<>();
+            schema.put("type", "object");
+            schema.put("properties", props);
+            schema.put("x-table", plan.tableName());
+            schema.put("x-primaryKey", plan.primaryKey());
+            schema.put("x-relations", relationMeta);
+            schema.put("x-unique", plan.fields().values().stream()
+                    .filter(f -> f.unique() && !f.primaryKey()).map(FieldDef::name).toList());
+            schemas.put(plan.modelName(), schema);
             Map<String, Object> itemSchema = Map.of("$ref", "#/components/schemas/" + plan.modelName());
             Map<String, Object> get = Map.of(
                     "summary", "List " + plan.modelName(),
