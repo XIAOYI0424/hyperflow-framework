@@ -13,6 +13,9 @@
 - 运维演练手册：[`docs/OPERATIONS_DRILL.md`](docs/OPERATIONS_DRILL.md)
 - 错误预算与告警值班 Runbook：[`docs/ERROR_BUDGET_RUNBOOK.md`](docs/ERROR_BUDGET_RUNBOOK.md)
 - 测试网页与大量数据提交模拟器：[`web-demo/README.md`](web-demo/README.md)
+- 元数据驱动管理界面：[`web-admin/README.md`](web-admin/README.md)
+- 应用脚手架（Maven Archetype）：[`archetype/README.md`](archetype/README.md)
+- 安全评估报告：[`逻辑文档/20270101_安全评估报告.md`](逻辑文档/20270101_安全评估报告.md)
 - 版本升级日志：[`CHANGELOG.md`](CHANGELOG.md)
 
 ## 核心设计

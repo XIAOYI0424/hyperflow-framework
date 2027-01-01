@@ -1,0 +1,21 @@
+{
+  "models": [
+    {
+      "name": "Product",
+      "version": 1,
+      "tenantScoped": true,
+      "dataPermField": "owner_user_id",
+      "cacheTtlSec": 30,
+      "fields": [
+        {"name": "id", "type": "LONG", "primaryKey": true},
+        {"name": "tenant_id", "type": "STRING", "required": true},
+        {"name": "owner_user_id", "type": "STRING", "required": true},
+        {"name": "name", "type": "STRING", "required": true, "unique": true},
+        {"name": "price", "type": "DECIMAL", "required": true}
+      ],
+      "rules": [
+        {"field": "price", "min": 0.01, "max": 100000}
+      ]
+    }
+  ]
+}

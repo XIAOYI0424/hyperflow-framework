@@ -345,3 +345,9 @@
 - `OpenApiGenerator` 扩展输出 `x-table`/`x-primaryKey`/`x-unique`/`x-relations` 与字段规则元数据。
 - `HyperFlowServer` 与 `HyperFlowApplication` 自动托管 `web-admin/` 到 `/admin/`。
 - 新增 `StageACOpenApiMetadataTest`；默认 220 项全绿。
+
+## 补齐阶段 AD（2027-01-01 · Maven Archetype 应用脚手架）
+
+- 新增独立 `archetype/`（maven-archetype）：一键生成只含 models.json + BusinessHandler 的业务应用骨架。
+- 实测 install → archetype:generate → compile → 启动运行全链路通过（动作/规则/唯一约束生效）。
+- 根 11 模块基线与 220 项测试不变。
