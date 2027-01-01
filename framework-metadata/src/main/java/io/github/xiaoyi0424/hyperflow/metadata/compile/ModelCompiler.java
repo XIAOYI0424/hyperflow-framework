@@ -21,7 +21,8 @@ public final class ModelCompiler {
         String ddl = generateDdl(tableName, model);
         return new ExecutionPlan(
                 model.name(), model.version(), tableName, ddl, model.fields(),
-                primaryKey, model.tenantScoped(), model.dataPermField(), model.cacheTtlSec());
+                primaryKey, model.tenantScoped(), model.dataPermField(), model.cacheTtlSec(),
+                model.fieldRules());
     }
 
     private String generateDdl(String tableName, ModelDef model) {

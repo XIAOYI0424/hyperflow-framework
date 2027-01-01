@@ -309,3 +309,10 @@
 - 新增 `HyperFlowApplication`（adapters.http）：只声明 ModelDef + BusinessHandler 即可自动装配 CRUD/稳定性管道/动作路由/探针/指标/优雅停机/可选认证/CORS/静态页。
 - `POST /actions/{name}` 接入 `ActionRegistry`：支持 `BusinessHandler<JsonCommand,R>` 与强类型命令 + 解码器；业务动作同样受稳定性管道、认证与停机门控保护。
 - 新增 `JsonCommandTest`(3)、`StageXApplicationTest`(2)；默认 204 项 / Profile 225 项测试全绿。
+
+## 补齐阶段 Y（2027-01-01 · 声明式模型配置、校验规则与缓存声明接入）
+
+- 新增 `FieldRule`：字段级 min/max、enum、pattern、minLength/maxLength 校验规则；`ModelDef`/`ExecutionPlan` 携带规则（保留旧构造兼容）。
+- `CrudEngine` 写入前执行规则校验，并接入 `CachePort`：模型 `cacheTtlSec > 0` 时按 ID 读缓存、创建/删除失效缓存、缓存异常降级直连存储。
+- 新增 `ModelConfigLoader`：JSON 声明式模型配置（字段/规则/缓存 TTL）解析与校验；`HyperFlowApplication` 支持 `withModelConfig(Path)` / `withModelConfigJson(String)` / `withCache(CachePort)`。
+- 新增 `FieldRuleTest`(3)、`CrudEngineRulesCacheTest`(3)、`StageYModelConfigTest`(3)；默认 213 项 / Profile 234 项测试全绿。

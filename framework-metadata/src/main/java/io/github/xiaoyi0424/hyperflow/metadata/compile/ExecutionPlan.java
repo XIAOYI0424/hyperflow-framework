@@ -1,6 +1,7 @@
 package io.github.xiaoyi0424.hyperflow.metadata.compile;
 
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldDef;
+import io.github.xiaoyi0424.hyperflow.metadata.model.FieldRule;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -22,10 +23,18 @@ public final class ExecutionPlan {
     private final boolean tenantScoped;
     private final String dataPermField;
     private final long cacheTtlSec;
+    private final Map<String, FieldRule> fieldRules;
 
     public ExecutionPlan(String modelName, int version, String tableName, String ddl,
                          List<FieldDef> fields, String primaryKey, boolean tenantScoped,
                          String dataPermField, long cacheTtlSec) {
+        this(modelName, version, tableName, ddl, fields, primaryKey, tenantScoped,
+                dataPermField, cacheTtlSec, Map.of());
+    }
+
+    public ExecutionPlan(String modelName, int version, String tableName, String ddl,
+                         List<FieldDef> fields, String primaryKey, boolean tenantScoped,
+                         String dataPermField, long cacheTtlSec, Map<String, FieldRule> fieldRules) {
         this.modelName = modelName;
         this.version = version;
         this.tableName = tableName;
@@ -39,6 +48,7 @@ public final class ExecutionPlan {
         this.tenantScoped = tenantScoped;
         this.dataPermField = dataPermField;
         this.cacheTtlSec = cacheTtlSec;
+        this.fieldRules = fieldRules == null ? Map.of() : Map.copyOf(fieldRules);
     }
 
     public String modelName() {
@@ -79,6 +89,14 @@ public final class ExecutionPlan {
 
     public long cacheTtlSec() {
         return cacheTtlSec;
+    }
+
+    public Map<String, FieldRule> fieldRules() {
+        return fieldRules;
+    }
+
+    public Optional<FieldRule> fieldRule(String fieldName) {
+        return Optional.ofNullable(fieldRules.get(fieldName));
     }
 
     /** 列级权限：返回允许对外暴露的字段名（排除 sensitive 字段）。 */

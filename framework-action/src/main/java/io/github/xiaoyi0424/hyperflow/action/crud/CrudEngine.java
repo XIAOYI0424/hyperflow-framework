@@ -3,6 +3,8 @@ package io.github.xiaoyi0424.hyperflow.action.crud;
 import io.github.xiaoyi0424.hyperflow.domain.context.BizContext;
 import io.github.xiaoyi0424.hyperflow.metadata.compile.ExecutionPlan;
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldDef;
+import io.github.xiaoyi0424.hyperflow.metadata.model.FieldRule;
+import io.github.xiaoyi0424.hyperflow.spi.cache.CachePort;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
 import io.github.xiaoyi0424.hyperflow.spi.governance.FieldMasker;
 import io.github.xiaoyi0424.hyperflow.spi.permission.PermissionProvider;
@@ -15,25 +17,33 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * 通用 CRUD 引擎：基于 ExecutionPlan 自动完成字段校验、数据权限注入、
- * 列级权限过滤、出口字段脱敏与存储读写。业务开发者不接触此类，也不写权限 SQL。
+ * 通用 CRUD 引擎：基于 ExecutionPlan 自动完成字段校验（必填/类型/声明式规则）、数据权限注入、
+ * 列级权限过滤、出口字段脱敏、可选读缓存与存储读写。业务开发者不接触此类，也不写权限 SQL。
  *
  * <p>数据权限由 PermissionProvider 统一注入（如 tenant / self / all），
  * 在运行时对所有查询强制生效，杜绝漏查；出口脱敏由可选 FieldMasker 统一应用。
+ * 模型声明 {@code cacheTtlSec > 0} 且注入 {@link CachePort} 时，单条查询走读缓存并在写操作时失效。
  */
 public final class CrudEngine {
     private final RecordStorePort store;
     private final PermissionProvider permissionProvider;
     private final FieldMasker fieldMasker;
+    private final CachePort cache;
 
     public CrudEngine(RecordStorePort store, PermissionProvider permissionProvider) {
-        this(store, permissionProvider, null);
+        this(store, permissionProvider, null, null);
     }
 
     public CrudEngine(RecordStorePort store, PermissionProvider permissionProvider, FieldMasker fieldMasker) {
+        this(store, permissionProvider, fieldMasker, null);
+    }
+
+    public CrudEngine(RecordStorePort store, PermissionProvider permissionProvider,
+                      FieldMasker fieldMasker, CachePort cache) {
         this.store = Objects.requireNonNull(store, "store");
         this.permissionProvider = Objects.requireNonNull(permissionProvider, "permissionProvider");
         this.fieldMasker = fieldMasker;
+        this.cache = cache;
     }
 
     public Map<String, Object> create(ExecutionPlan plan, Map<String, Object> payload, BizContext ctx) {
@@ -47,13 +57,23 @@ public final class CrudEngine {
             throw new IllegalArgumentException("Missing primary key: " + plan.primaryKey());
         }
         store.insert(plan.tableName(), String.valueOf(id), record);
+        evictCache(plan, id);
         return project(plan, record, ctx);
     }
 
     public Optional<Map<String, Object>> findById(ExecutionPlan plan, Object id, BizContext ctx) {
-        return store.findById(plan.tableName(), String.valueOf(id))
-                .filter(rec -> allowed(plan, rec, ctx))
-                .map(rec -> project(plan, rec, ctx));
+        String cacheKey = cacheKey(plan, id);
+        Map<String, Object> raw = cacheKey == null ? null : readCache(cacheKey);
+        if (raw == null) {
+            raw = store.findById(plan.tableName(), String.valueOf(id)).orElse(null);
+            if (raw != null && cacheKey != null) {
+                writeCache(cacheKey, raw, plan.cacheTtlSec());
+            }
+        }
+        if (raw == null || !allowed(plan, raw, ctx)) {
+            return Optional.empty();
+        }
+        return Optional.of(project(plan, raw, ctx));
     }
 
     public List<Map<String, Object>> list(ExecutionPlan plan, BizContext ctx) {
@@ -81,9 +101,10 @@ public final class CrudEngine {
     public void delete(ExecutionPlan plan, Object id, BizContext ctx) {
         findById(plan, id, ctx).orElseThrow(() -> new IllegalArgumentException("Not found or forbidden: " + id));
         store.delete(plan.tableName(), String.valueOf(id));
+        evictCache(plan, id);
     }
 
-    /** 字段级校验：必填、类型、未知字段。 */
+    /** 字段级校验：必填、类型、未知字段与声明式规则（范围/枚举/长度/正则）。 */
     private void validate(ExecutionPlan plan, Map<String, Object> payload) {
         for (FieldDef field : plan.fields().values()) {
             Object v = payload.get(field.name());
@@ -97,6 +118,12 @@ public final class CrudEngine {
         for (String key : payload.keySet()) {
             if (!plan.fields().containsKey(key)) {
                 throw new IllegalArgumentException("Unknown field: " + key);
+            }
+        }
+        for (Map.Entry<String, FieldRule> entry : plan.fieldRules().entrySet()) {
+            Object value = payload.get(entry.getKey());
+            if (value != null && entry.getValue() != null) {
+                entry.getValue().validate(entry.getKey(), value);
             }
         }
     }
@@ -144,5 +171,48 @@ public final class CrudEngine {
             out = new LinkedHashMap<>(fieldMasker.mask(out));
         }
         return Map.copyOf(out);
+    }
+
+    private String cacheKey(ExecutionPlan plan, Object id) {
+        if (cache == null || plan.cacheTtlSec() <= 0) {
+            return null;
+        }
+        return "crud:" + plan.modelName() + ":" + id;
+    }
+
+    private Map<String, Object> readCache(String key) {
+        try {
+            Optional<Object> cached = cache.get(key);
+            if (cached.isPresent() && cached.get() instanceof Map<?, ?> map) {
+                Map<String, Object> copy = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> entry : map.entrySet()) {
+                    copy.put(String.valueOf(entry.getKey()), entry.getValue());
+                }
+                return copy;
+            }
+        } catch (RuntimeException ignored) {
+            // 缓存不可用时降级直连存储
+        }
+        return null;
+    }
+
+    private void writeCache(String key, Map<String, Object> raw, long ttlSeconds) {
+        try {
+            cache.put(key, new LinkedHashMap<>(raw), ttlSeconds);
+        } catch (RuntimeException ignored) {
+            // 缓存写入失败不影响本次请求
+        }
+    }
+
+    private void evictCache(ExecutionPlan plan, Object id) {
+        String key = cacheKey(plan, id);
+        if (key == null) {
+            return;
+        }
+        try {
+            cache.evict(key);
+        } catch (RuntimeException ignored) {
+            // 失效失败由 TTL 兜底
+        }
     }
 }

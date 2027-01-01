@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import io.github.xiaoyi0424.hyperflow.action.ActionRegistry;
 import io.github.xiaoyi0424.hyperflow.action.crud.CrudEngine;
+import io.github.xiaoyi0424.hyperflow.adapters.config.ModelConfigLoader;
 import io.github.xiaoyi0424.hyperflow.adapters.observability.TraceRecorder;
 import io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown;
 import io.github.xiaoyi0424.hyperflow.adapters.store.AttributePermissionProvider;
@@ -23,6 +24,7 @@ import io.github.xiaoyi0424.hyperflow.metadata.model.ModelDef;
 import io.github.xiaoyi0424.hyperflow.metadata.store.InMemoryExecutionPlanStore;
 import io.github.xiaoyi0424.hyperflow.spi.BusinessHandler;
 import io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier;
+import io.github.xiaoyi0424.hyperflow.spi.cache.CachePort;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
 import io.github.xiaoyi0424.hyperflow.spi.governance.FieldMasker;
 import io.github.xiaoyi0424.hyperflow.spi.stability.StabilityStage;
@@ -120,6 +122,7 @@ public final class HyperFlowApplication {
         private RecordStorePort store;
         private Path fileStoreDir;
         private FieldMasker masker;
+        private CachePort cache;
         private List<StabilityStage> customStages;
         private TokenVerifier tokenVerifier;
         private String corsOrigin;
@@ -138,6 +141,16 @@ public final class HyperFlowApplication {
             return this;
         }
 
+        /** 从 JSON 配置文件加载模型声明（见 {@link ModelConfigLoader}）。 */
+        public Builder withModelConfig(Path file) throws IOException {
+            return withModels(ModelConfigLoader.load(file));
+        }
+
+        /** 从 JSON 字符串加载模型声明（见 {@link ModelConfigLoader}）。 */
+        public Builder withModelConfigJson(String json) {
+            return withModels(ModelConfigLoader.parse(json));
+        }
+
         public Builder withStore(RecordStorePort recordStore) {
             this.store = Objects.requireNonNull(recordStore, "store");
             return this;
@@ -150,6 +163,12 @@ public final class HyperFlowApplication {
 
         public Builder withMasker(FieldMasker fieldMasker) {
             this.masker = fieldMasker;
+            return this;
+        }
+
+        /** 挂载缓存端口：模型声明 cacheTtlSec > 0 时启用单条查询读缓存与写失效。 */
+        public Builder withCache(CachePort cachePort) {
+            this.cache = cachePort;
             return this;
         }
 
@@ -220,7 +239,7 @@ public final class HyperFlowApplication {
             List<StabilityStage> stages = customStages != null
                     ? customStages
                     : defaultStages(tracer, timeoutSeconds);
-            CrudEngine engine = new CrudEngine(actualStore, new AttributePermissionProvider(), masker);
+            CrudEngine engine = new CrudEngine(actualStore, new AttributePermissionProvider(), masker, cache);
             GracefulShutdown shutdown = new GracefulShutdown();
             CrudHttpAdapter adapter = new CrudHttpAdapter(new InMemoryExecutionPlanStore(), engine, stages)
                     .withMetrics(metrics)
