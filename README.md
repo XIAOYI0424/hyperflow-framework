@@ -45,6 +45,14 @@ mvn -B verify
 
 **阶段 1 已可运行**：声明一个 `ModelDef` → `ModelCompiler` 编译为版本化 `ExecutionPlan` → `CrudHttpAdapter.start(port)` 即自动暴露 REST CRUD 与 `/openapi.json`，请求经超时预算 + 租户舱壁管道执行，数据/列级权限统一在运行时注入。全程纯 JDK、零第三方 compile 依赖。
 
+## 项目数字基线
+
+以下数字由 CI 通过 `scripts/check-test-counts.sh` 与 `scripts/check-project-numbers.sh` 自动校验，与源码保持一致：
+
+- 默认启用 **11 个模块**（另有 1 个可选 `-Pprod-adapters` 生产模块）
+- **34 个 SPI 接口**、**8 个生产端口**、**13 条 ArchUnit 架构校验规则**
+- 默认构建 **191 项测试全绿**（`-Pprod-adapters` 生产 Profile 下 212 项）
+
 ## 阶段进度
 
 - [x] **阶段 0 · 工程地基与解耦规约**：多模块骨架、Domain 零依赖、核心 SPI、ArchUnit + CI（6 条正向红线 + 1 条负向验证）、SLO 基线、许可证策略

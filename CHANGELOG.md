@@ -267,3 +267,9 @@
 - 新增 `StageRSmokeTest`：可运行服务全 11 个端点逐一冒烟（CRUD/OpenAPI/Prometheus/合规/调优/架构巡检/ADR/知识/查询计划/DELETE）。
 - 扩展 `scripts/check-test-counts.sh` 至模块数/SPI 数/端口数校验。
 - 默认构建 191 项 / Profile 212 项测试全绿。
+
+## 补齐阶段 S（2027-01-01 · 文档数字校验全面接入 CI）
+
+- README 新增「项目数字基线」段落（11 模块 / 34 SPI / 8 端口 / 13 ArchUnit 规则 / 191 测试）。
+- 重写 `scripts/check-project-numbers.sh`：硬性校验 5 项数字，兼容 Markdown 加粗标记。
+- CI 新增 `Documentation project numbers guard` 步骤。
