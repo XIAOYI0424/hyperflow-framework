@@ -259,3 +259,11 @@
 - 根 `pom.xml` 接入 `maven-pmd-plugin 3.26.0`（verify 阶段 `check`，`minimumPriority=2`，`failOnViolation=true`）。
 - 新增 `StageQTokenAuthTest`(2 项：有效 token 200/无 token 401/篡改 token 401)。
 - 默认构建 190 项 / Profile 211 项测试全绿。
+
+## 补齐阶段 Q+R（2027-01-01 · 认证接入 HTTP 入口 / PMD 门禁 / 冒烟测试 / 文档校验扩展）
+
+- `CrudHttpAdapter` 新增 `withTokenVerifier`：配置后无有效 Bearer token 即 401（fail-closed）。
+- 根 `pom.xml` 接入 `maven-pmd-plugin 3.26.0`（verify 阶段 check）与 `spotbugs-maven-plugin`；修复 WorkflowEngine 循环尾 continue 违规。
+- 新增 `StageRSmokeTest`：可运行服务全 11 个端点逐一冒烟（CRUD/OpenAPI/Prometheus/合规/调优/架构巡检/ADR/知识/查询计划/DELETE）。
+- 扩展 `scripts/check-test-counts.sh` 至模块数/SPI 数/端口数校验。
+- 默认构建 191 项 / Profile 212 项测试全绿。
