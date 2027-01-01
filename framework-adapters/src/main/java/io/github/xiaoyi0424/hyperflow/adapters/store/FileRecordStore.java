@@ -137,16 +137,39 @@ public final class FileRecordStore implements RecordStorePort {
             }
             sb.append('\n');
         }
+        // 唯一临时文件名 + 有限重试，规避 Windows 下共享 .tmp 与短暂文件锁引发的 AccessDeniedException
+        Path tmp = file.resolveSibling(file.getFileName() + "." + Thread.currentThread().getId()
+                + "-" + System.nanoTime() + ".tmp");
         try {
-            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
             Files.writeString(tmp, sb.toString(), StandardCharsets.UTF_8);
-            try {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            IOException last = null;
+            for (int attempt = 0; attempt < 5; attempt++) {
+                try {
+                    try {
+                        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                    } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                        Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    return;
+                } catch (IOException e) {
+                    last = e;
+                    try {
+                        Thread.sleep(5L * (attempt + 1));
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw new UncheckedIOException("Failed to persist table: " + file, new IOException(ie));
+                    }
+                }
             }
+            throw last;
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to persist table: " + file, e);
+        } finally {
+            try {
+                Files.deleteIfExists(tmp);
+            } catch (IOException ignored) {
+                // 已被 move 消费或清理失败均可忽略
+            }
         }
     }
 

@@ -280,3 +280,11 @@
 - 新增 `DrillEvidenceReport`：汇总 7 项故障注入、灰度回滚、PITR 恢复的结构化 JSON 证据。
 - 新增 `StageTDrillEvidenceTest`：7 项故障 + 灰度回滚 + PITR 共 9 条证据逐项本地复验。
 - 默认构建 192 项 / Profile 213 项测试全绿。
+
+## 补齐阶段 U（2027-01-01 · 优雅停机接入 HTTP 入口与探针）
+
+- `CrudHttpAdapter` 接入 `GracefulShutdown`：drain 期间新请求 503 `SHUTTING_DOWN`，在途请求排空；新增 `/health/live`、`/health/ready` 探针与 `drain()` 便捷方法。
+- `HyperFlowServer.Running` 装配门控，暴露 `drain()`/`shutdown()`，`close()` 先排空再关闭。
+- 加固 `FileRecordStore.saveTable`：唯一临时文件名 + 有限重试，消除 Windows 并发持久化 `AccessDeniedException` 竞态。
+- 新增 `StageUGracefulShutdownHttpTest`(2)：探针、drain 拒绝、在途排空端到端验证。
+- 默认构建 196 项 / Profile 217 项测试全绿。

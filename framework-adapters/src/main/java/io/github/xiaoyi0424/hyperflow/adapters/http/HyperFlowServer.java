@@ -59,11 +59,18 @@ public final class HyperFlowServer {
         private final HttpServer server;
         private final int port;
         private final CrudHttpAdapter adapter;
+        private final io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown shutdown;
 
         private Running(HttpServer server, CrudHttpAdapter adapter, int port) {
+            this(server, adapter, port, null);
+        }
+
+        private Running(HttpServer server, CrudHttpAdapter adapter, int port,
+                        io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown shutdown) {
             this.server = server;
             this.adapter = adapter;
             this.port = port;
+            this.shutdown = shutdown;
         }
 
         public int port() {
@@ -75,8 +82,19 @@ public final class HyperFlowServer {
             return adapter;
         }
 
+        /** 暴露优雅停机门控，供宿主在探针摘流后主动排空。 */
+        public io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown shutdown() {
+            return shutdown;
+        }
+
+        /** 停止接收新请求并等待在途请求排空（超时返回 false）。 */
+        public boolean drain(long timeoutMs) {
+            return shutdown == null || shutdown.drain(timeoutMs);
+        }
+
         @Override
         public void close() {
+            drain(3_000);
             server.stop(0);
         }
     }
@@ -151,9 +169,12 @@ public final class HyperFlowServer {
                 "沿用本地 ExecutionPlan（Fail-static）", "版本号不变", Set.of("metadata", "降级"));
         QueryPlanAnalyzer queryPlanAnalyzer = new QueryPlanAnalyzer();
 
+        io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown shutdown =
+                new io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown();
         CrudHttpAdapter adapter = new CrudHttpAdapter(new InMemoryExecutionPlanStore(), engine, stages)
                 .withMetrics(metrics)
-                .withTracer(tracer);
+                .withTracer(tracer)
+                .withGracefulShutdown(shutdown);
         adapter.withEndpoint("/compliance", exchange -> {
             Map<String, Object> snapshot = metrics.snapshot();
             long traffic = ((Number) snapshot.getOrDefault("traffic", 0L)).longValue();
@@ -229,7 +250,7 @@ public final class HyperFlowServer {
         });
         adapter.register(plan);
         HttpServer server = adapter.start(port);
-        return new Running(server, adapter, server.getAddress().getPort());
+        return new Running(server, adapter, server.getAddress().getPort(), shutdown);
     }
 
     private static boolean scanEnvironment(SecretScanner scanner) {

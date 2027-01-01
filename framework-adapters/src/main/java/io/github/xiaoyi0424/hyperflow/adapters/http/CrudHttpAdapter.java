@@ -46,6 +46,7 @@ public final class CrudHttpAdapter {
     private ResourceQuotaManager quotaManager;
     private UsageMeter usageMeter;
     private io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier tokenVerifier;
+    private io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown shutdown;
     private final Map<String, HttpHandler> extraEndpoints = new java.util.LinkedHashMap<>();
 
     public CrudHttpAdapter(ExecutionPlanStore planStore, CrudEngine crudEngine,
@@ -92,11 +93,29 @@ public final class CrudHttpAdapter {
         return this;
     }
 
+    /** 挂载优雅停机门控：drain 期间拒绝新请求（503）并等待在途请求归零，同时暴露 K8s 探针。 */
+    public CrudHttpAdapter withGracefulShutdown(
+            io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown shutdown) {
+        this.shutdown = shutdown;
+        return this;
+    }
+
+    /** 停止接收新请求并等待在途请求排空；未配置优雅停机时返回 true。 */
+    public boolean drain(long timeoutMs) {
+        return shutdown == null || shutdown.drain(timeoutMs);
+    }
+
     public HttpServer start(int port) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
         server.createContext("/api/", this::handleApi);
         server.createContext("/openapi.json", this::handleOpenApi);
         server.createContext("/metrics", this::handleMetrics);
+        server.createContext("/health/live", exchange -> respond(exchange, 200, "{\"status\":\"UP\"}"));
+        server.createContext("/health/ready", exchange -> {
+            boolean ready = shutdown == null || shutdown.accepting();
+            respond(exchange, ready ? 200 : 503,
+                    ready ? "{\"status\":\"READY\"}" : "{\"status\":\"DRAINING\"}");
+        });
         for (Map.Entry<String, HttpHandler> entry : extraEndpoints.entrySet()) {
             server.createContext(entry.getKey(), entry.getValue());
         }
@@ -133,8 +152,12 @@ public final class CrudHttpAdapter {
         registeredPlans.add(plan);
     }
 
-    /** 统一入口：记录黄金四指标与链路追踪 span，再分发到具体处理。 */
+    /** 统一入口：优雅停机门控 → 黄金四指标与链路追踪 span → 分发到具体处理。 */
     private void handleApi(HttpExchange exchange) throws IOException {
+        if (shutdown != null && !shutdown.tryEnter()) {
+            respond(exchange, 503, "{\"error\":\"SHUTTING_DOWN\"}");
+            return;
+        }
         long startNanos = System.nanoTime();
         boolean[] error = {false};
         try {
@@ -155,6 +178,9 @@ public final class CrudHttpAdapter {
             respond(exchange, 500, "{\"error\":\"INTERNAL\",\"detail\":\""
                     + String.valueOf(e.getClass().getSimpleName()) + "\"}");
         } finally {
+            if (shutdown != null) {
+                shutdown.exit();
+            }
             long durationNanos = System.nanoTime() - startNanos;
             if (metrics != null) {
                 metrics.record(durationNanos / 1_000_000L, error[0]);
