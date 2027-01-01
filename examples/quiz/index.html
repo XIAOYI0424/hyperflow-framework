@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HyperFlow 在线答题系统</title>
+<style>
+  :root {
+    --bg: #f4f6fb; --card: #ffffff; --ink: #1f2733; --muted: #6b7688; --line: #e5e9f2;
+    --brand: #4f46e5; --brand-2: #7c3aed; --ok: #16a34a; --bad: #dc2626; --warn: #d97706;
+    --radius: 14px; --shadow: 0 8px 30px rgba(31, 39, 51, .08);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacKey, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--ink); line-height: 1.55; }
+  header { background: linear-gradient(120deg, var(--brand), var(--brand-2)); color: #fff; padding: 18px 24px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 14px; justify-content: space-between; }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: .5px; }
+  header .sub { font-size: 12px; opacity: .85; margin-top: 2px; }
+  .token-box { display: flex; gap: 8px; align-items: center; }
+  .token-box input { width: 190px; padding: 8px 10px; border-radius: 9px; border: none; font-size: 13px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 20px 18px 60px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+  .tab { padding: 9px 16px; border-radius: 999px; border: 1px solid var(--line); background: #fff;
+    cursor: pointer; font-size: 14px; color: var(--muted); }
+  .tab.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; margin-bottom: 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .between { justify-content: space-between; }
+  .grid { display: grid; gap: 14px; }
+  .grid.cols-2 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .grid.cols-4 { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  button { font: inherit; cursor: pointer; border: none; border-radius: 9px; padding: 8px 14px; background: var(--brand); color: #fff; }
+  button.ghost { background: #eef0ff; color: var(--brand); }
+  button.danger { background: #fee2e2; color: var(--bad); }
+  button.ok { background: var(--ok); }
+  button.small { padding: 5px 10px; font-size: 12px; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  input, select, textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px;
+    background: #fff; color: var(--ink); width: 100%; }
+  label.field { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; background: #eef0ff; color: var(--brand); }
+  .badge.ok { background: #dcfce7; color: var(--ok); }
+  .badge.warn { background: #fef3c7; color: var(--warn); }
+  .badge.bad { background: #fee2e2; color: var(--bad); }
+  .muted { color: var(--muted); font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .q-item { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  .q-item .stem { font-weight: 600; margin-bottom: 8px; }
+  .opt { display: flex; gap: 8px; align-items: flex-start; padding: 7px 10px; border: 1px solid var(--line);
+    border-radius: 9px; margin-bottom: 7px; cursor: pointer; }
+  .opt:hover { border-color: var(--brand); background: #f8f8ff; }
+  .opt input { width: auto; margin-top: 3px; }
+  .opt.correct { border-color: var(--ok); background: #f0fdf4; }
+  .opt.wrong { border-color: var(--bad); background: #fef2f2; }
+  .modal-mask { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); display: none; align-items: center;
+    justify-content: center; padding: 18px; z-index: 50; }
+  .modal-mask.open { display: flex; }
+  .modal { background: #fff; border-radius: 16px; max-width: 760px; width: 100%; max-height: 90vh; overflow: auto; padding: 20px; }
+  .modal h3 { margin-top: 0; }
+  .stat { background: #fff; border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); }
+  .stat .num { font-size: 26px; font-weight: 700; color: var(--brand); }
+  .stat .lbl { font-size: 12px; color: var(--muted); }
+  .timer { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 18px; color: var(--brand); }
+  .timer.danger { color: var(--bad); }
+  .score-ring { width: 120px; height: 120px; border-radius: 50%; display: grid; place-items: center;
+    background: conic-gradient(var(--brand) var(--p, 0%), #e5e9f2 0); margin: 0 auto; }
+  .score-ring .inner { width: 96px; height: 96px; border-radius: 50%; background: #fff; display: grid; place-items: center;
+    font-size: 24px; font-weight: 700; }
+  .toast { position: fixed; right: 18px; bottom: 18px; background: #111827; color: #fff; padding: 10px 14px;
+    border-radius: 10px; opacity: 0; transform: translateY(8px); transition: .2s; z-index: 99; max-width: 360px; }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.error { background: #b91c1c; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>HyperFlow 在线答题系统</h1>
+    <div class="sub">题库管理 · 组卷发布 · 限时答题 · 自动判分 · 成绩统计（模型声明 + 纯业务动作驱动）</div>
+  </div>
+  <div class="token-box">
+    <input id="tokenInput" type="password" placeholder="访问令牌（可选）" />
+    <button class="ghost" onclick="saveToken()">保存令牌</button>
+    <span id="connBadge" class="badge">检测中…</span>
+  </div>
+</header>
+
+<main>
+  <div class="tabs">
+    <button class="tab active" data-tab="bank" onclick="switchTab('bank')">题库管理</button>
+    <button class="tab" data-tab="exams" onclick="switchTab('exams')">试卷管理</button>
+    <button class="tab" data-tab="room" onclick="switchTab('room')">在线答题</button>
+    <button class="tab" data-tab="stats" onclick="switchTab('stats')">成绩与统计</button>
+  </div>
+
+  <section id="view-bank">
+    <div class="card row between">
+      <div>
+        <strong>题库</strong>
+        <div class="muted" id="bankSummary">加载中…</div>
+      </div>
+      <div class="row">
+        <input id="bankKeyword" placeholder="搜索题干…" style="width:180px" oninput="renderBank()" />
+        <button class="ghost" onclick="openImport()">批量导入</button>
+        <button class="ghost" onclick="seedDemo()">载入示例题库</button>
+        <button onclick="openQuestion()">+ 新增题目</button>
+      </div>
+    </div>
+    <div id="bankList"></div>
+  </section>
+
+  <section id="view-exams" class="hidden">
+    <div class="card row between">
+      <div>
+        <strong>试卷</strong>
+        <div class="muted" id="examSummary">加载中…</div>
+      </div>
+      <div class="row">
+        <button class="ghost" onclick="loadExams()">刷新</button>
+        <button onclick="openExamCreate()">+ 新建试卷</button>
+      </div>
+    </div>
+    <div id="examList" class="grid cols-2"></div>
+  </section>
+
+  <section id="view-room" class="hidden">
+    <div id="roomPick" class="card">
+      <strong>选择已发布的试卷开始答题</strong>
+      <div class="muted" style="margin:6px 0 12px">答案由服务端统一保存与判分，开始答题时不会下发正确答案。</div>
+      <div id="roomExamList" class="grid cols-2"></div>
+    </div>
+    <div id="roomExam" class="hidden"></div>
+    <div id="roomResult" class="hidden"></div>
+  </section>
+
+  <section id="view-stats" class="hidden">
+    <div class="card row between">
+      <div><strong>成绩与统计</strong><div class="muted" id="statsSummary">加载中…</div></div>
+      <button class="ghost" onclick="loadStats()">刷新</button>
+    </div>
+    <div id="statCards" class="grid cols-4" style="margin-bottom:16px"></div>
+    <div class="card">
+      <strong>各试卷表现</strong>
+      <div id="examStatTable" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <strong>我的答题记录</strong>
+      <div id="myAttempts" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <strong>题目正确率分析</strong>
+      <div id="questionStats" style="margin-top:10px"></div>
+    </div>
+  </section>
+</main>
+
+<div class="modal-mask" id="modalMask">
+  <div class="modal" id="modalBody"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+let state = {
+  tab: 'bank',
+  questions: [],
+  exams: [],
+  attempt: null,
+  timer: null,
+  lastResult: null,
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tokenKey = 'hf_quiz_token';
+
+function toast(msg, isError) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (isError ? ' error' : '');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.className = 'toast', 2600);
+}
+
+function saveToken() {
+  localStorage.setItem(tokenKey, $('tokenInput').value.trim());
+  toast('令牌已保存');
+  checkConn();
+  refreshAll();
+}
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({'Content-Type': 'application/json'}, opts.headers || {});
+  const token = localStorage.getItem(tokenKey) || '';
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  const res = await fetch(path, Object.assign({}, opts, {headers}));
+  if (res.status === 204) return null;
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+  if (!res.ok) {
+    const msg = data && (data.error || data.message) ? (data.error || data.message) : ('HTTP ' + res.status);
+    throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+  }
+  return data;
+}
+
+async function action(name, body = {}) {
+  return api('/actions/' + name, {method: 'POST', body: JSON.stringify(body)});
+}
+
+async function checkConn() {
+  try {
+    const r = await fetch('/health/ready');
+    $('connBadge').textContent = r.ok ? '服务就绪' : '未就绪';
+    $('connBadge').className = 'badge ' + (r.ok ? 'ok' : 'bad');
+  } catch (e) {
+    $('connBadge').textContent = '连接失败';
+    $('connBadge').className = 'badge bad';
+  }
+}
+
+function switchTab(tab) {
+  state.tab = tab;
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  ['bank', 'exams', 'room', 'stats'].forEach(t => $('view-' + t).classList.toggle('hidden', t !== tab));
+  if (tab === 'bank') loadBank();
+  if (tab === 'exams') loadExams();
+  if (tab === 'room') loadRoom();
+  if (tab === 'stats') loadStats();
+}
+
+function refreshAll() {
+  loadBank(); loadExams(); loadRoom(); loadStats();
+}
+
+// ---------------------------------------------------------------- 题库
+async function loadBank() {
+  try {
+    const res = await action('question.list', {});
+    state.questions = res.questions || [];
+    renderBank();
+  } catch (e) { $('bankList').innerHTML = '<div class="card muted">' + esc(e.message) + '</div>'; }
+}
+
+function typeLabel(t) { return {SINGLE: '单选题', MULTIPLE: '多选题', JUDGE: '判断题'}[t] || t; }
+function diffLabel(d) { return {EASY: '简单', MEDIUM: '中等', HARD: '困难'}[d] || d; }
+
+function renderBank() {
+  const kw = ($('bankKeyword').value || '').toLowerCase();
+  const list = state.questions.filter(q => !kw || (q.stem || '').toLowerCase().includes(kw) || (q.category || '').toLowerCase().includes(kw));
+  $('bankSummary').textContent = '共 ' + state.questions.length + ' 道题，当前显示 ' + list.length + ' 道';
+  if (!list.length) {
+    $('bankList').innerHTML = '<div class="card muted">暂无题目，点击右上角「新增题目」或「载入示例题库」开始。</div>';
+    return;
+  }
+  $('bankList').innerHTML = list.map(q => {
+    const opts = Object.entries(q.options || {}).map(([k, v]) => '<div class="muted"><b>' + esc(k) + '.</b> ' + esc(v) + '</div>').join('');
+    const answer = q.type === 'JUDGE' ? (q.answer === 'T' ? '正确' : '错误') : (q.answer || '');
+    return '<div class="card">'
+      + '<div class="row between"><div><span class="badge">' + esc(q.category) + '</span> '
+      + '<span class="badge warn">' + esc(diffLabel(q.difficulty)) + '</span> '
+      + '<span class="badge">' + esc(typeLabel(q.type)) + '</span> '
+      + '<span class="badge">' + esc(q.score) + ' 分</span>'
+      + (q.status === 'DISABLED' ? ' <span class="badge bad">已停用</span>' : '')
+      + '</div><div class="row">'
+      + '<button class="ghost small" onclick="openQuestion(' + q.id + ')">编辑</button>'
+      + '<button class="danger small" onclick="deleteQuestion(' + q.id + ')">删除</button>'
+      + '</div></div>'
+      + '<div class="q-item" style="margin-top:10px"><div class="stem">#' + q.id + ' ' + esc(q.stem) + '</div>'
+      + opts + '<div class="muted" style="margin-top:6px">正确答案：<b>' + esc(answer) + '</b>'
+      + (q.analysis ? ' · 解析：' + esc(q.analysis) : '') + '</div></div></div>';
+  }).join('');
+}
+
+function openQuestion(id) {
+  const q = id ? state.questions.find(x => x.id === id) : null;
+  const opts = (q && q.options) || {};
+  $('modalBody').innerHTML = '<h3>' + (q ? '编辑题目 #' + q.id : '新增题目') + '</h3>'
+    + '<div class="form-grid">'
+    + field('q-type', '题型', '<select id="q-type"><option value="SINGLE">单选题</option><option value="MULTIPLE">多选题</option><option value="JUDGE">判断题</option></select>')
+    + field('q-category', '分类', '<input id="q-category" placeholder="如 Java / 数据库" value="' + esc(q ? q.category : '') + '" />')
+    + field('q-difficulty', '难度', '<select id="q-difficulty"><option value="EASY">简单</option><option value="MEDIUM">中等</option><option value="HARD">困难</option></select>')
+    + field('q-score', '分值', '<input id="q-score" type="number" min="1" max="100" value="' + (q ? q.score : 10) + '" />')
+    + '</div>'
+    + field('q-stem', '题干', '<textarea id="q-stem" rows="3" placeholder="请输入题干">' + esc(q ? q.stem : '') + '</textarea>')
+    + '<div class="grid cols-2" id="optionGrid">'
+    + ['A', 'B', 'C', 'D'].map(k => field('q-opt-' + k, '选项 ' + k, '<input id="q-opt-' + k + '" value="' + esc(opts[k] || '') + '" />')).join('')
+    + '</div>'
+    + '<div class="form-grid">'
+    + field('q-answer', '正确答案（如 A / ACD / T 或 F）', '<input id="q-answer" placeholder="A 或 ACD 或 T/F" value="' + esc(q ? (q.answer || '') : '') + '" />')
+    + field('q-status', '状态', '<select id="q-status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select>')
+    + '</div>'
+    + field('q-analysis', '解析（可选）', '<textarea id="q-analysis" rows="2">' + esc(q ? (q.analysis || '') : '') + '</textarea>')
+    + '<div class="row" style="justify-content:flex-end;margin-top:14px">'
+    + '<button class="ghost" onclick="closeModal()">取消</button>'
+    + '<button onclick="submitQuestion(' + (q ? q.id : 'null') + ')">保存</button></div>';
+  if (q) {
+    $('q-type').value = q.type; $('q-difficulty').value = q.difficulty; $('q-status').value = q.status || 'ACTIVE';
+  }
+  $('q-type').onchange = () => { $('optionGrid').classList.toggle('hidden', $('q-type').value === 'JUDGE'); };
+  $('optionGrid').classList.toggle('hidden', $('q-type').value === 'JUDGE');
+  openModal();
+}
+
+function field(id, label, inner) { return '<div><label class="field">' + esc(label) + '</label>' + inner + '</div>'; }
+
+async function submitQuestion(id) {
+  const type = $('q-type').value;
+  const body = {
+    type, category: $('q-category').value.trim(), difficulty: $('q-difficulty').value,
+    stem: $('q-stem').value.trim(), answer: $('q-answer').value.trim(),
+    analysis: $('q-analysis').value.trim(), score: Number($('q-score').value || 10), status: $('q-status').value,
+  };
+  if (type !== 'JUDGE') {
+    body.option_a = $('q-opt-A').value.trim(); body.option_b = $('q-opt-B').value.trim();
+    body.option_c = $('q-opt-C').value.trim(); body.option_d = $('q-opt-D').value.trim();
+  }
+  if (id) body.id = id;
+  try {
+    await action(id ? 'question.update' : 'question.create', body);
+    closeModal(); toast('题目已保存'); loadBank();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function deleteQuestion(id) {
+  if (!confirm('确定删除题目 #' + id + ' 吗？')) return;
+  try { await action('question.delete', {id}); toast('已删除'); loadBank(); } catch (e) { toast(e.message, true); }
+}
+
+async function seedDemo() {
+  try {
+    const r = await action('quiz.seedDemo', {});
+    toast(r.message || '已载入示例题库'); loadBank();
+  } catch (e) { toast(e.message, true); }
+}
+
+function openImport() {
+  $('modalBody').innerHTML = '<h3>批量导入题目（JSON 数组）</h3>'
+    + '<div class="muted" style="margin-bottom:8px">每题字段：type(SINGLE/MULTIPLE/JUDGE)、category、difficulty(EASY/MEDIUM/HARD)、stem、options(数组) 或 option_a~d、answer、analysis、score。</div>'
+    + '<textarea id="importText" rows="10" placeholder=\'[{"type":"SINGLE","category":"Java","difficulty":"EASY","stem":"示例题干","options":["A项","B项"],"answer":"A","score":10}]\'></textarea>'
+    + '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="ghost" onclick="closeModal()">取消</button>'
+    + '<button onclick="doImport()">导入</button></div>';
+  openModal();
+}
+
+async function doImport() {
+  try {
+    const arr = JSON.parse($('importText').value);
+    const r = await action('question.import', {questions: arr});
+    closeModal(); toast('成功导入 ' + r.imported + ' 道题'); loadBank();
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------------------------------------------------------------- 试卷
+async function loadExams() {
+  try {
+    const res = await api('/api/t_exam');
+    state.exams = Array.isArray(res) ? res : [];
+    renderExams();
+  } catch (e) { $('examList').innerHTML = '<div class="card muted">' + esc(e.message) + '</div>'; }
+}
+
+function renderExams() {
+  $('examSummary').textContent = '共 ' + state.exams.length + ' 张试卷';
+  if (!state.exams.length) {
+    $('examList').innerHTML = '<div class="card muted">暂无试卷，点击右上角「新建试卷」。</div>';
+    return;
+  }
+  $('examList').innerHTML = state.exams.map(e => {
+    const st = e.status === 'PUBLISHED' ? '<span class="badge ok">已发布</span>'
+      : e.status === 'CLOSED' ? '<span class="badge bad">已关闭</span>' : '<span class="badge warn">草稿</span>';
+    return '<div class="card">'
+      + '<div class="row between"><strong>' + esc(e.title) + '</strong>' + st + '</div>'
+      + '<div class="muted" style="margin:6px 0">' + esc(e.description || '暂无说明') + '</div>'
+      + '<div class="muted">题目 ' + e.question_count + ' 道 · 总分 ' + e.total_score + ' · 及格 ' + e.pass_score + ' · ' + e.duration_minutes + ' 分钟</div>'
+      + '<div class="row" style="margin-top:10px">'
+      + (e.status === 'DRAFT' ? '<button class="ok small" onclick="examAction(\'exam.publish\',' + e.id + ')">发布</button>' : '')
+      + (e.status === 'PUBLISHED' ? '<button class="ghost small" onclick="startFromExam(' + e.id + ')">开始答题</button>' : '')
+      + (e.status !== 'CLOSED' ? '<button class="ghost small" onclick="examAction(\'exam.close\',' + e.id + ')">关闭</button>' : '')
+      + '<button class="danger small" onclick="examAction(\'exam.delete\',' + e.id + ',true)">删除</button>'
+      + '</div></div>';
+  }).join('');
+}
+
+async function examAction(name, id, confirmDel) {
+  if (confirmDel && !confirm('确定删除试卷 #' + id + ' 吗？（有答题记录时不允许删除）')) return;
+  try { await action(name, {id}); toast('操作成功'); loadExams(); } catch (e) { toast(e.message, true); }
+}
+
+async function openExamCreate() {
+  try {
+    const res = await action('question.list', {});
+    state.questions = res.questions || [];
+  } catch (e) { toast(e.message, true); return; }
+  const active = state.questions.filter(q => q.status === 'ACTIVE');
+  const cats = [...new Set(active.map(q => q.category))];
+  $('modalBody').innerHTML = '<h3>新建试卷</h3>'
+    + '<div class="form-grid">'
+    + field('e-title', '试卷名称', '<input id="e-title" placeholder="如 Java 基础测验" />')
+    + field('e-category', '分类（可选）', '<input id="e-category" placeholder="如 Java" />')
+    + field('e-duration', '时长（分钟）', '<input id="e-duration" type="number" min="1" max="240" value="20" />')
+    + field('e-pass', '及格分（留空按 60%）', '<input id="e-pass" type="number" min="1" placeholder="自动" />')
+    + '</div>'
+    + field('e-desc', '说明（可选）', '<textarea id="e-desc" rows="2"></textarea>')
+    + '<div class="row" style="margin:10px 0"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="e-publish" checked style="width:auto" /> 创建后立即发布</label></div>'
+    + '<div class="card" style="box-shadow:none;padding:12px">'
+    + '<div class="row between"><strong>选题方式</strong><span class="muted">勾选题目；若一个都不勾选则按下方条件随机抽题</span></div>'
+    + '<div class="row" style="margin:8px 0">'
+    + '<select id="e-pick-category" style="width:140px"><option value="">全部分类</option>' + cats.map(c => '<option>' + esc(c) + '</option>').join('') + '</select>'
+    + '<input id="e-pick-count" type="number" min="1" value="5" style="width:110px" placeholder="随机题数" />'
+    + '<span class="muted">题（仅当未勾选题目时生效）</span></div>'
+    + '<div style="max-height:220px;overflow:auto">' + active.map(q =>
+      '<label class="opt"><input type="checkbox" class="e-q" value="' + q.id + '" style="width:auto" />'
+      + '<span>#' + q.id + ' [' + esc(q.category) + '·' + esc(typeLabel(q.type)) + '] ' + esc(q.stem) + '（' + q.score + '分）</span></label>').join('')
+    + '</div></div>'
+    + '<div class="row" style="justify-content:flex-end;margin-top:12px"><button class="ghost" onclick="closeModal()">取消</button>'
+    + '<button onclick="submitExamCreate()">创建试卷</button></div>';
+  openModal();
+}
+
+async function submitExamCreate() {
+  const checked = [...document.querySelectorAll('.e-q:checked')].map(x => Number(x.value));
+  const body = {
+    title: $('e-title').value.trim(), description: $('e-desc').value.trim(),
+    category: $('e-pick-category').value, durationMinutes: Number($('e-duration').value || 20),
+    publish: $('e-publish').checked,
+  };
+  if (body.category && !checked.length) body.category = body.category; else if (checked.length) delete body.category;
+  if (checked.length) body.questionIds = checked;
+  else body.count = Number($('e-pick-count').value || 1);
+  const pass = $('e-pass').value.trim();
+  if (pass) body.passScore = Number(pass);
+  try {
+    await action('exam.create', body);
+    closeModal(); toast('试卷已创建'); loadExams();
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------------------------------------------------------------- 答题
+async function loadRoom() {
+  try {
+    const res = await api('/api/t_exam');
+    const published = (Array.isArray(res) ? res : []).filter(e => e.status === 'PUBLISHED');
+    $('roomExamList').innerHTML = published.length ? published.map(e =>
+      '<div class="card" style="box-shadow:none"><div class="row between"><strong>' + esc(e.title) + '</strong><span class="badge ok">已发布</span></div>'
+      + '<div class="muted" style="margin:6px 0">' + esc(e.description || '') + '</div>'
+      + '<div class="muted">' + e.question_count + ' 题 · 总分 ' + e.total_score + ' · 及格 ' + e.pass_score + ' · ' + e.duration_minutes + ' 分钟</div>'
+      + '<div class="row" style="margin-top:10px"><button onclick="startFromExam(' + e.id + ')">开始答题</button></div></div>').join('')
+      : '<div class="muted">暂无已发布的试卷，请先到「试卷管理」创建并发布。</div>';
+  } catch (e) { $('roomExamList').innerHTML = '<div class="muted">' + esc(e.message) + '</div>'; }
+}
+
+async function startFromExam(examId) {
+  try {
+    const data = await action('exam.start', {examId});
+    state.attempt = data;
+    state.lastResult = null;
+    switchTab('room');
+    showExamRoom(data);
+  } catch (e) { toast(e.message, true); }
+}
+
+function showExamRoom(a) {
+  $('roomPick').classList.add('hidden');
+  $('roomResult').classList.add('hidden');
+  $('roomExam').classList.remove('hidden');
+  const qs = a.questions || [];
+  $('roomExam').innerHTML = '<div class="card row between">'
+    + '<div><strong>' + esc(a.title) + '</strong><div class="muted">' + esc(a.description || '') + ' · 共 ' + qs.length + ' 题 · 总分 ' + a.totalScore + ' · 及格 ' + a.passScore + '</div></div>'
+    + '<div class="row"><span class="muted">剩余时间</span><span class="timer" id="timer">--:--</span>'
+    + '<button onclick="submitExam(false)">交卷</button></div></div>'
+    + '<div id="examQuestions">' + qs.map((q, idx) => renderExamQuestion(q, idx)).join('') + '</div>'
+    + '<div class="card row between"><span class="muted" id="progressText">已作答 0 / ' + qs.length + '</span>'
+    + '<button onclick="submitExam(false)">确认交卷</button></div>';
+  startTimer(a.deadlineAt || (Date.now() + (a.remainingSeconds || 0) * 1000));
+  $('examQuestions').addEventListener('change', updateProgress);
+  updateProgress();
+}
+
+function renderExamQuestion(q, idx) {
+  const name = 'q_' + q.id;
+  let body = '';
+  if (q.type === 'JUDGE') {
+    body = '<label class="opt"><input type="radio" name="' + name + '" value="T" /> 正确</label>'
+      + '<label class="opt"><input type="radio" name="' + name + '" value="F" /> 错误</label>';
+  } else {
+    const inputType = q.type === 'MULTIPLE' ? 'checkbox' : 'radio';
+    body = Object.entries(q.options || {}).map(([k, v]) =>
+      '<label class="opt"><input type="' + inputType + '" name="' + name + '" value="' + k + '" /> <span><b>' + k + '.</b> ' + esc(v) + '</span></label>').join('');
+  }
+  return '<div class="card q-item" data-qid="' + q.id + '">'
+    + '<div class="stem">' + (idx + 1) + '. ' + esc(q.stem)
+    + ' <span class="badge">' + esc(typeLabel(q.type)) + '</span> <span class="badge">' + q.score + ' 分</span></div>' + body + '</div>';
+}
+
+function collectAnswers() {
+  const answers = {};
+  (state.attempt.questions || []).forEach(q => {
+    const name = 'q_' + q.id;
+    if (q.type === 'MULTIPLE') {
+      const vals = [...document.querySelectorAll('input[name="' + name + '"]:checked')].map(x => x.value).sort();
+      if (vals.length) answers[q.id] = vals.join('');
+    } else {
+      const el = document.querySelector('input[name="' + name + '"]:checked');
+      if (el) answers[q.id] = el.value;
+    }
+  });
+  return answers;
+}
+
+function updateProgress() {
+  const answers = collectAnswers();
+  const total = (state.attempt.questions || []).length;
+  const done = Object.keys(answers).length;
+  const el = $('progressText');
+  if (el) el.textContent = '已作答 ' + done + ' / ' + total;
+}
+
+function startTimer(deadlineAt) {
+  clearInterval(state.timer);
+  const tick = () => {
+    const left = Math.max(0, Math.floor((deadlineAt - Date.now()) / 1000));
+    const el = $('timer');
+    if (!el) return;
+    const m = String(Math.floor(left / 60)).padStart(2, '0');
+    const s = String(left % 60).padStart(2, '0');
+    el.textContent = m + ':' + s;
+    el.classList.toggle('danger', left <= 60);
+    if (left <= 0) { clearInterval(state.timer); submitExam(true); }
+  };
+  tick();
+  state.timer = setInterval(tick, 1000);
+}
+
+async function submitExam(auto) {
+  if (!state.attempt) return;
+  if (!auto && !confirm('确定交卷吗？交卷后不可修改。')) return;
+  clearInterval(state.timer);
+  const answers = collectAnswers();
+  try {
+    const res = await action('exam.submit', {attemptId: state.attempt.attemptId, answers});
+    state.lastResult = res;
+    state.attempt = null;
+    showResult(res);
+  } catch (e) { toast(e.message, true); }
+}
+
+function showResult(r) {
+  $('roomExam').classList.add('hidden');
+  $('roomPick').classList.add('hidden');
+  $('roomResult').classList.remove('hidden');
+  const pct = r.totalScore ? Math.round(r.score * 100 / r.totalScore) : 0;
+  const detail = (r.detail || []).map((d, i) => {
+    const ans = (d.yourAnswer || '未作答');
+    return '<div class="card q-item">'
+      + '<div class="stem">' + (i + 1) + '. ' + esc(d.stem)
+      + (d.correct ? ' <span class="badge ok">正确 +' + d.score + '</span>' : ' <span class="badge bad">错误 0/' + d.maxScore + '</span>')
+      + '</div>'
+      + Object.entries(d.options || {}).map(([k, v]) => {
+          let cls = 'opt';
+          if (String(d.correctAnswer || '').includes(k)) cls += ' correct';
+          else if (String(d.yourAnswer || '').includes(k)) cls += ' wrong';
+          return '<div class="' + cls + '"><span><b>' + k + '.</b> ' + esc(v) + '</span></div>';
+        }).join('')
+      + '<div class="muted" style="margin-top:6px">你的答案：<b>' + esc(ans) + '</b> · 正确答案：<b>' + esc(d.correctAnswer) + '</b></div>'
+      + (d.analysis ? '<div class="muted">解析：' + esc(d.analysis) + '</div>' : '')
+      + '</div>';
+  }).join('');
+  $('roomResult').innerHTML = '<div class="card" style="text-align:center">'
+    + '<h2 style="margin:6px 0">' + esc(r.examTitle) + '</h2>'
+    + '<div class="score-ring" style="--p:' + pct + '%"><div class="inner">' + r.score + '/' + r.totalScore + '</div></div>'
+    + '<div style="margin-top:10px">' + (r.passed ? '<span class="badge ok">恭喜通过</span>' : '<span class="badge bad">未通过</span>')
+    + ' <span class="muted">答对 ' + r.correctCount + ' / ' + r.questionCount + ' 题 · 及格线 ' + r.passScore + ' · 用时 ' + r.durationSec + ' 秒</span></div>'
+    + '<div class="row" style="justify-content:center;margin-top:14px">'
+    + '<button class="ghost" onclick="backToRoom()">返回答题列表</button>'
+    + '<button onclick="switchTab(\'stats\')">查看成绩统计</button></div></div>'
+    + detail;
+}
+
+function backToRoom() {
+  $('roomResult').classList.add('hidden');
+  $('roomPick').classList.remove('hidden');
+  loadRoom();
+}
+
+// ---------------------------------------------------------------- 统计
+async function loadStats() {
+  try {
+    const [s, mine, qs] = await Promise.all([
+      action('exam.stats', {}), action('exam.myAttempts', {}), action('question.stats', {})
+    ]);
+    const sum = s.summary || {};
+    $('statsSummary').textContent = '共 ' + (sum.examCount || 0) + ' 张试卷，' + (sum.gradedCount || 0) + ' 份已判分答卷';
+    $('statCards').innerHTML = [
+      ['试卷总数', sum.examCount || 0], ['已发布试卷', sum.publishedCount || 0],
+      ['答题次数', sum.attemptCount || 0], ['已判分', sum.gradedCount || 0],
+      ['平均分', sum.avgScore || 0], ['通过率', (sum.passRate || 0) + '%'],
+      ['最高分', sum.highestScore || 0]
+    ].map(([lbl, num]) => '<div class="stat"><div class="num">' + esc(num) + '</div><div class="lbl">' + esc(lbl) + '</div></div>').join('');
+    $('examStatTable').innerHTML = table(['试卷', '状态', '答题数', '平均分', '通过率'],
+      (s.exams || []).map(e => [esc(e.title), esc(e.status), e.attempts, e.avgScore, e.passRate + '%']));
+    $('myAttempts').innerHTML = table(['试卷', '状态', '得分', '结果', '用时(秒)', '操作'],
+      (mine.attempts || []).map(a => [esc(a.examTitle), esc(a.status), a.score + '/' + a.totalScore,
+        a.passed ? '<span class="badge ok">通过</span>' : '<span class="badge bad">未通过</span>',
+        a.durationSec == null ? '-' : a.durationSec,
+        a.status === 'GRADED' ? '<button class="ghost small" onclick="viewResult(' + a.attemptId + ')">查看详情</button>' : '-']));
+    $('questionStats').innerHTML = table(['题目', '分类', '作答次数', '答对次数', '正确率'],
+      (qs.questions || []).map(q => ['#' + q.questionId + ' ' + esc(q.stem), esc(q.category), q.answered, q.correct, q.accuracy + '%']));
+  } catch (e) { $('statCards').innerHTML = '<div class="card muted">' + esc(e.message) + '</div>'; }
+}
+
+function table(headers, rows) {
+  if (!rows.length) return '<div class="muted">暂无数据</div>';
+  return '<table><thead><tr>' + headers.map(h => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>'
+    + rows.map(r => '<tr>' + r.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+}
+
+async function viewResult(attemptId) {
+  try {
+    const res = await action('exam.result', {attemptId});
+    switchTab('room');
+    state.attempt = null;
+    showResult(res);
+  } catch (e) { toast(e.message, true); }
+}
+
+// ---------------------------------------------------------------- 模态框
+function openModal() { $('modalMask').classList.add('open'); }
+function closeModal() { $('modalMask').classList.remove('open'); }
+$('modalMask').addEventListener('click', e => { if (e.target === $('modalMask')) closeModal(); });
+
+(async function init() {
+  $('tokenInput').value = localStorage.getItem(tokenKey) || '';
+  await checkConn();
+  switchTab('bank');
+})();
+</script>
+</body>
+</html>

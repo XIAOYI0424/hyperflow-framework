@@ -15,6 +15,7 @@
 - 测试网页与大量数据提交模拟器：[`web-demo/README.md`](web-demo/README.md)
 - 元数据驱动管理界面：[`web-admin/README.md`](web-admin/README.md)
 - 应用脚手架（Maven Archetype）：[`archetype/README.md`](archetype/README.md)
+- 完整示例 · 在线答题系统：[`examples/quiz/README.md`](examples/quiz/README.md)（题库/组卷/限时答题/自动判分/统计，含 27 项自动化冒烟）
 - 安全评估报告：[`逻辑文档/20270101_安全评估报告.md`](逻辑文档/20270101_安全评估报告.md)
 - 目标达成评估（「只写业务即可部署」）：[`逻辑文档/20270101_框架目标评估_只写业务即可部署.md`](逻辑文档/20270101_框架目标评估_只写业务即可部署.md)
 - 服务器实测报告：[`逻辑文档/20270101_服务器实测报告_安全与P1P2.md`](逻辑文档/20270101_服务器实测报告_安全与P1P2.md)

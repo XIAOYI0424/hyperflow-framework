@@ -366,3 +366,8 @@
 - `examples/quickstart/QuickstartApp.java` 支持独立部署：优先读取工作目录 `models.json`，也可用第二参数指定路径；不再依赖仓库相对路径。
 - 局域网服务器 `XXX` 建立 ED25519 SSH 免密密钥；18082 独立业务实例（jar + `models.json` + `BusinessHandler` 字节码）实机验收全部通过；更新 `逻辑文档/20270101_框架目标评估_只写业务即可部署.md`（目标达成度约 95%）与 `docs/GETTING_STARTED.md`。
 - 默认构建 **221 项** / `-Pprod-adapters` **244 项**测试全绿，文档数字校验与许可证双扫描通过；积压的 9 个本地提交与本轮交付一并推送 `origin/main`。
+
+## 完整示例 · 在线答题系统（2027-01-01）
+
+- 新增 `examples/quiz/`：`models.json`（`Question`/`Exam`/`Attempt` 三模型 + 字段规则/关系/敏感字段）+ `QuizApp.java`（纯业务动作：题库增改删/批量导入/组卷/发布关闭/开始恢复答题/交卷判分/结果/统计）+ 单文件 Web 界面 `index.html`（题库管理、试卷管理、限时答题、成绩与统计四页签）。
+- 新增端到端冒烟 `smoke-test.sh` + `smoke_check.py`：27 项断言覆盖未认证 401、题库校验、答题不泄漏答案、进行中答卷恢复、空答 0 分、满分通过、幂等提交、统计、CRUD 敏感字段隐藏、一对多关系端点、关闭试卷不可再答；本地与局域网服务器实机均通过。
