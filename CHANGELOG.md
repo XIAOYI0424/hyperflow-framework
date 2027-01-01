@@ -360,7 +360,7 @@
 - `scripts/ProdProtocolDrill.java` 真实 RESP2/Nacos/ShenYu/Event 协议联调 9/9 通过。
 - 200 并发提交 200/200 全 201、0 错误；归档 `逻辑文档/20270101_服务器实测报告_安全与P1P2.md`。
 
-## 交付层闭环（2027-01-01 · `f103163` · 目标达成）
+## 交付层闭环（2027-01-01 · `425acf5` · 目标达成）
 
 - `HyperFlowApplication` 自动读取 `HYPERFLOW_API_TOKEN` / `HYPERFLOW_API_USER` / `HYPERFLOW_API_TENANT` 安全基线，业务代码零改动即受令牌保护；新增 `StageXApplicationTest.envTokenBaselineAppliesWithoutBusinessCodeChanges`。
 - `examples/quickstart/QuickstartApp.java` 支持独立部署：优先读取工作目录 `models.json`，也可用第二参数指定路径；不再依赖仓库相对路径。
