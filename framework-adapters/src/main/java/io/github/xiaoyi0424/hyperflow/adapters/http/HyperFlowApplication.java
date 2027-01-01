@@ -1,0 +1,378 @@
+package io.github.xiaoyi0424.hyperflow.adapters.http;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
+import io.github.xiaoyi0424.hyperflow.action.ActionRegistry;
+import io.github.xiaoyi0424.hyperflow.action.crud.CrudEngine;
+import io.github.xiaoyi0424.hyperflow.adapters.observability.TraceRecorder;
+import io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown;
+import io.github.xiaoyi0424.hyperflow.adapters.store.AttributePermissionProvider;
+import io.github.xiaoyi0424.hyperflow.adapters.store.CollectingAuditSink;
+import io.github.xiaoyi0424.hyperflow.adapters.store.FileRecordStore;
+import io.github.xiaoyi0424.hyperflow.adapters.store.InMemoryRecordStore;
+import io.github.xiaoyi0424.hyperflow.control.json.JsonCodec;
+import io.github.xiaoyi0424.hyperflow.control.observability.MetricsRegistry;
+import io.github.xiaoyi0424.hyperflow.domain.command.Command;
+import io.github.xiaoyi0424.hyperflow.domain.command.JsonCommand;
+import io.github.xiaoyi0424.hyperflow.domain.context.BizContext;
+import io.github.xiaoyi0424.hyperflow.domain.exception.BizException;
+import io.github.xiaoyi0424.hyperflow.metadata.compile.ExecutionPlan;
+import io.github.xiaoyi0424.hyperflow.metadata.compile.ModelCompiler;
+import io.github.xiaoyi0424.hyperflow.metadata.model.ModelDef;
+import io.github.xiaoyi0424.hyperflow.metadata.store.InMemoryExecutionPlanStore;
+import io.github.xiaoyi0424.hyperflow.spi.BusinessHandler;
+import io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier;
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
+import io.github.xiaoyi0424.hyperflow.spi.governance.FieldMasker;
+import io.github.xiaoyi0424.hyperflow.spi.stability.StabilityStage;
+import io.github.xiaoyi0424.hyperflow.stability.audit.AuditStage;
+import io.github.xiaoyi0424.hyperflow.stability.bulkhead.BulkheadRegistry;
+import io.github.xiaoyi0424.hyperflow.stability.bulkhead.BulkheadStage;
+import io.github.xiaoyi0424.hyperflow.stability.idempotency.IdempotencyStage;
+import io.github.xiaoyi0424.hyperflow.stability.pipeline.StabilityPipeline;
+import io.github.xiaoyi0424.hyperflow.stability.timeout.TimeoutStage;
+import io.github.xiaoyi0424.hyperflow.stability.trace.TraceStage;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+
+/**
+ * 通用应用启动器：业务开发者只声明「业务模型 ModelDef + 业务动作 BusinessHandler」，
+ * 由本类自动装配存储、稳定性管道（超时/舱壁/追踪/幂等/审计）、CRUD/OpenAPI、指标与探针、
+ * 优雅停机以及业务动作 HTTP 路由 {@code POST /actions/{name}}。
+ *
+ * <pre>
+ * HyperFlowApplication.Running app = HyperFlowApplication.builder()
+ *         .withModel(orderModel)
+ *         .withAction("order.create", createOrderHandler)                  // BusinessHandler&lt;JsonCommand, R&gt;
+ *         .withAction("order.pay", payHandler, PayCommand::fromJson)       // 强类型命令 + 解码器
+ *         .withFileStore(Path.of("data/hyperflow"))
+ *         .start(8080);
+ * </pre>
+ */
+public final class HyperFlowApplication {
+
+    private HyperFlowApplication() {
+    }
+
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    public static final class Running implements AutoCloseable {
+        private final HttpServer server;
+        private final int port;
+        private final CrudHttpAdapter adapter;
+        private final GracefulShutdown shutdown;
+
+        private Running(HttpServer server, CrudHttpAdapter adapter, int port, GracefulShutdown shutdown) {
+            this.server = server;
+            this.adapter = adapter;
+            this.port = port;
+            this.shutdown = shutdown;
+        }
+
+        public int port() {
+            return port;
+        }
+
+        public CrudHttpAdapter adapter() {
+            return adapter;
+        }
+
+        public GracefulShutdown shutdown() {
+            return shutdown;
+        }
+
+        public boolean drain(long timeoutMs) {
+            return shutdown == null || shutdown.drain(timeoutMs);
+        }
+
+        @Override
+        public void close() {
+            drain(3_000);
+            server.stop(0);
+        }
+    }
+
+    private record ActionDef(String name, BusinessHandler<?, ?> handler,
+                             Function<JsonCommand, ? extends Command> decoder) {
+    }
+
+    /** 应用装配器。 */
+    public static final class Builder {
+        private final List<ModelDef> models = new ArrayList<>();
+        private final Map<String, ActionDef> actions = new LinkedHashMap<>();
+        private final Map<String, HttpHandler> extraEndpoints = new LinkedHashMap<>();
+        private final Map<String, Path> staticSites = new LinkedHashMap<>();
+        private RecordStorePort store;
+        private Path fileStoreDir;
+        private FieldMasker masker;
+        private List<StabilityStage> customStages;
+        private TokenVerifier tokenVerifier;
+        private String corsOrigin;
+        private long timeoutSeconds = 5;
+
+        public Builder withModel(ModelDef model) {
+            models.add(Objects.requireNonNull(model, "model"));
+            return this;
+        }
+
+        public Builder withModels(List<ModelDef> modelDefs) {
+            Objects.requireNonNull(modelDefs, "models");
+            for (ModelDef model : modelDefs) {
+                withModel(model);
+            }
+            return this;
+        }
+
+        public Builder withStore(RecordStorePort recordStore) {
+            this.store = Objects.requireNonNull(recordStore, "store");
+            return this;
+        }
+
+        public Builder withFileStore(Path dir) {
+            this.fileStoreDir = Objects.requireNonNull(dir, "dir");
+            return this;
+        }
+
+        public Builder withMasker(FieldMasker fieldMasker) {
+            this.masker = fieldMasker;
+            return this;
+        }
+
+        public Builder withStages(List<StabilityStage> stages) {
+            this.customStages = List.copyOf(Objects.requireNonNull(stages, "stages"));
+            return this;
+        }
+
+        public Builder withTimeoutSeconds(long seconds) {
+            if (seconds <= 0) {
+                throw new IllegalArgumentException("timeoutSeconds must be > 0");
+            }
+            this.timeoutSeconds = seconds;
+            return this;
+        }
+
+        /** 注册通用 JSON 命令的业务动作：处理器实现 BusinessHandler&lt;JsonCommand, R&gt;。 */
+        public <R> Builder withAction(String name, BusinessHandler<JsonCommand, R> handler) {
+            return addAction(name, handler, null);
+        }
+
+        /** 注册强类型命令的业务动作：由 decoder 把 JSON 命令转换为具体 Command。 */
+        public <C extends Command, R> Builder withAction(String name, BusinessHandler<C, R> handler,
+                                                         Function<JsonCommand, C> decoder) {
+            return addAction(name, handler, decoder);
+        }
+
+        public Builder withEndpoint(String path, HttpHandler handler) {
+            extraEndpoints.put(Objects.requireNonNull(path, "path"), Objects.requireNonNull(handler, "handler"));
+            return this;
+        }
+
+        public Builder withTokenVerifier(TokenVerifier verifier) {
+            this.tokenVerifier = Objects.requireNonNull(verifier, "verifier");
+            return this;
+        }
+
+        public Builder withCors(String allowedOrigin) {
+            this.corsOrigin = allowedOrigin;
+            return this;
+        }
+
+        public Builder withStaticSite(String prefix, Path dir) {
+            String normalized = prefix.endsWith("/") ? prefix : prefix + "/";
+            staticSites.put(normalized, Objects.requireNonNull(dir, "dir"));
+            return this;
+        }
+
+        public Builder withWebDir(Path dir) {
+            return withStaticSite("/demo/", dir);
+        }
+
+        private <C extends Command, R> Builder addAction(String name, BusinessHandler<C, R> handler,
+                                                         Function<JsonCommand, C> decoder) {
+            Objects.requireNonNull(name, "action name");
+            Objects.requireNonNull(handler, "handler");
+            actions.put(name, new ActionDef(name, handler, decoder));
+            return this;
+        }
+
+        public Running start(int port) throws IOException {
+            RecordStorePort actualStore = store;
+            if (actualStore == null) {
+                actualStore = fileStoreDir != null ? new FileRecordStore(fileStoreDir) : new InMemoryRecordStore();
+            }
+            MetricsRegistry metrics = new MetricsRegistry();
+            TraceRecorder tracer = new TraceRecorder();
+            List<StabilityStage> stages = customStages != null
+                    ? customStages
+                    : defaultStages(tracer, timeoutSeconds);
+            CrudEngine engine = new CrudEngine(actualStore, new AttributePermissionProvider(), masker);
+            GracefulShutdown shutdown = new GracefulShutdown();
+            CrudHttpAdapter adapter = new CrudHttpAdapter(new InMemoryExecutionPlanStore(), engine, stages)
+                    .withMetrics(metrics)
+                    .withTracer(tracer)
+                    .withGracefulShutdown(shutdown)
+                    .withReadyProbe(() -> true);
+            if (tokenVerifier != null) {
+                adapter.withTokenVerifier(tokenVerifier);
+            }
+            if (corsOrigin != null && !corsOrigin.isBlank()) {
+                adapter.withCors(corsOrigin);
+            }
+            for (Map.Entry<String, Path> site : staticSites.entrySet()) {
+                Path dir = site.getValue();
+                if (Files.isRegularFile(dir.resolve("index.html"))) {
+                    adapter.withStaticSite(site.getKey(), dir);
+                }
+            }
+            for (Map.Entry<String, HttpHandler> endpoint : extraEndpoints.entrySet()) {
+                adapter.withEndpoint(endpoint.getKey(), endpoint.getValue());
+            }
+            for (ModelDef model : models) {
+                ExecutionPlan plan = new ModelCompiler().compile(model);
+                adapter.register(plan);
+            }
+            if (!actions.isEmpty()) {
+                ActionRegistry registry = new ActionRegistry(new StabilityPipeline(stages));
+                for (ActionDef def : actions.values()) {
+                    registerAction(registry, def);
+                }
+                adapter.withEndpoint("/actions/", exchange -> handleAction(exchange, actions, registry,
+                        metrics, tracer, shutdown, tokenVerifier));
+            }
+            HttpServer server = adapter.start(port);
+            return new Running(server, adapter, server.getAddress().getPort(), shutdown);
+        }
+    }
+
+    private static List<StabilityStage> defaultStages(TraceRecorder tracer, long timeoutSeconds) {
+        CollectingAuditSink auditSink = new CollectingAuditSink();
+        return List.of(
+                new TimeoutStage(timeoutSeconds, TimeUnit.SECONDS, 1),
+                BulkheadStage.perTenant(new BulkheadRegistry(16), 100, 2),
+                new TraceStage(tracer, 3),
+                IdempotencyStage.byRequestId(4),
+                new AuditStage("hyperflow.action", auditSink, 5));
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void registerAction(ActionRegistry registry, ActionDef def) {
+        registry.register(def.name(), (BusinessHandler) def.handler());
+    }
+
+    private static void handleAction(HttpExchange exchange, Map<String, ActionDef> actions,
+                                     ActionRegistry registry, MetricsRegistry metrics, TraceRecorder tracer,
+                                     GracefulShutdown shutdown, TokenVerifier tokenVerifier) throws IOException {
+        String path = exchange.getRequestURI().getPath();
+        String method = exchange.getRequestMethod();
+        String actionName = path.startsWith("/actions/") ? path.substring("/actions/".length()) : "";
+        if (!"POST".equals(method)) {
+            exchange.getResponseHeaders().set("Allow", "POST");
+            respond(exchange, 405, "{\"error\":\"METHOD_NOT_ALLOWED\"}");
+            return;
+        }
+        ActionDef def = actions.get(actionName);
+        if (actionName.isEmpty() || actionName.contains("/") || def == null) {
+            respond(exchange, 404, "{\"error\":\"UNKNOWN_ACTION\",\"action\":"
+                    + JsonCodec.write(actionName) + "}");
+            return;
+        }
+        if (tokenVerifier != null && !authorized(exchange, tokenVerifier)) {
+            respond(exchange, 401, "{\"error\":\"UNAUTHORIZED\"}");
+            return;
+        }
+        if (shutdown != null && !shutdown.tryEnter()) {
+            respond(exchange, 503, "{\"error\":\"SHUTTING_DOWN\"}");
+            return;
+        }
+        long startNanos = System.nanoTime();
+        boolean[] error = {false};
+        try {
+            String payload = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            JsonCommand jsonCommand = new JsonCommand(
+                    payload.isBlank() ? Map.of() : JsonCodec.parseObject(payload));
+            Command command = def.decoder() != null ? def.decoder().apply(jsonCommand) : jsonCommand;
+            Object result = registry.execute(actionName, command, contextOf(exchange));
+            if (result == null) {
+                respond(exchange, 204, "");
+            } else {
+                respond(exchange, 200, JsonCodec.write(result));
+            }
+        } catch (BizException e) {
+            error[0] = true;
+            int status = switch (e.errorCode().code()) {
+                case "STABILITY.TIMEOUT" -> 504;
+                case "STABILITY.BULKHEAD_FULL" -> 429;
+                default -> 400;
+            };
+            respond(exchange, status, "{\"error\":\"" + e.errorCode().code() + "\"}");
+        } catch (IllegalArgumentException e) {
+            error[0] = true;
+            respond(exchange, 400, "{\"error\":" + JsonCodec.write(String.valueOf(e.getMessage())) + "}");
+        } catch (RuntimeException e) {
+            error[0] = true;
+            respond(exchange, 500, "{\"error\":\"INTERNAL\",\"detail\":\""
+                    + e.getClass().getSimpleName() + "\"}");
+        } finally {
+            if (shutdown != null) {
+                shutdown.exit();
+            }
+            long durationNanos = System.nanoTime() - startNanos;
+            metrics.record(durationNanos / 1_000_000L, error[0]);
+            String traceId = exchange.getRequestHeaders().getFirst("X-Trace-Id");
+            tracer.record("http:" + method + ":" + path, traceId == null ? "" : traceId, durationNanos, error[0]);
+        }
+    }
+
+    private static boolean authorized(HttpExchange exchange, TokenVerifier verifier) {
+        String auth = exchange.getRequestHeaders().getFirst("Authorization");
+        String token = auth != null && auth.startsWith("Bearer ") ? auth.substring(7) : auth;
+        return token != null && !token.isBlank() && verifier.verify(token).isPresent();
+    }
+
+    private static BizContext contextOf(HttpExchange exchange) {
+        String tenant = exchange.getRequestHeaders().getFirst("X-Tenant-Id");
+        String user = exchange.getRequestHeaders().getFirst("X-User-Id");
+        String perm = exchange.getRequestHeaders().getFirst("X-Data-Perm");
+        String colPerm = exchange.getRequestHeaders().getFirst("X-Column-Perm");
+        String traceId = exchange.getRequestHeaders().getFirst("X-Trace-Id");
+        Map<String, String> attrs = new HashMap<>();
+        if (perm != null) {
+            attrs.put("hf.dataPerm", perm);
+        }
+        if (colPerm != null) {
+            attrs.put("hf.columnPerm", colPerm);
+        }
+        return new BizContext(
+                tenant == null ? "default" : tenant,
+                user == null ? "anonymous" : user,
+                traceId == null ? "" : traceId,
+                exchange.getRequestHeaders().getFirst("X-Request-Id"),
+                attrs);
+    }
+
+    private static void respond(HttpExchange exchange, int status, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().add("Content-Type", "application/json; charset=utf-8");
+        exchange.sendResponseHeaders(status, bytes.length == 0 ? -1 : bytes.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            if (bytes.length > 0) {
+                out.write(bytes);
+            }
+        }
+    }
+}

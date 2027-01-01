@@ -302,3 +302,10 @@
 - `CrudHttpAdapter` 新增 `withStaticSite`（静态目录托管，含目录穿越防护）与 `withCors`（可选跨域 + OPTIONS 预检）。
 - `HyperFlowServer` 支持 `/demo/` 静态页挂载与 CORS 配置（参数 3/4 或环境变量/系统属性）。
 - 新增 `StageWWebDemoTest`(2)；默认构建 199 项 / Profile 220 项测试全绿。
+
+## 补齐阶段 X（2027-01-01 · 通用启动器与业务动作 HTTP 路由）
+
+- 新增 `JsonCommand`（domain）：通用 JSON 业务命令，保持 domain 零第三方依赖。
+- 新增 `HyperFlowApplication`（adapters.http）：只声明 ModelDef + BusinessHandler 即可自动装配 CRUD/稳定性管道/动作路由/探针/指标/优雅停机/可选认证/CORS/静态页。
+- `POST /actions/{name}` 接入 `ActionRegistry`：支持 `BusinessHandler<JsonCommand,R>` 与强类型命令 + 解码器；业务动作同样受稳定性管道、认证与停机门控保护。
+- 新增 `JsonCommandTest`(3)、`StageXApplicationTest`(2)；默认 204 项 / Profile 225 项测试全绿。
