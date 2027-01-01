@@ -1,5 +1,6 @@
 package io.github.xiaoyi0424.hyperflow.adapters.store;
 
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordChecks;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
 
 import java.io.IOException;
@@ -22,10 +23,17 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>零第三方依赖；记录字段以类型化编码保存（Long/Double/Boolean/String），
  * 可替换为 JDBC 适配器而不改内核契约。
+ *
+ * <p>补齐阶段 AF~AI 增强：null 值在入口处给出字段级明确报错；
+ * 每条记录维护持久化版本号（行首 {@code _v} 字段），支持 CAS 乐观锁更新，
+ * 并发写冲突由调用方重试解决（答题系统实测反馈的并发判分场景）。
  */
 public final class FileRecordStore implements RecordStorePort {
+    private static final String VERSION_FIELD = "_v";
+
     private final Path rootDir;
     private final Map<String, Map<String, Map<String, Object>>> cache = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, Long>> versions = new ConcurrentHashMap<>();
     private final Map<String, Object> tableLocks = new ConcurrentHashMap<>();
 
     public FileRecordStore(Path rootDir) {
@@ -39,11 +47,13 @@ public final class FileRecordStore implements RecordStorePort {
 
     @Override
     public void insert(String model, String id, Map<String, Object> record) {
+        RecordChecks.requireNoNullValues(model, id, record);
         synchronized (lockFor(model)) {
             Map<String, Map<String, Object>> table = loadTable(model);
             if (table.putIfAbsent(id, Map.copyOf(record)) != null) {
                 throw new IllegalArgumentException("Duplicate id: " + id + " in " + model);
             }
+            versionsFor(model).put(id, versionsFor(model).getOrDefault(id, 0L) + 1);
             saveTable(model, table);
         }
     }
@@ -68,12 +78,14 @@ public final class FileRecordStore implements RecordStorePort {
 
     @Override
     public void update(String model, String id, Map<String, Object> record) {
+        RecordChecks.requireNoNullValues(model, id, record);
         synchronized (lockFor(model)) {
             Map<String, Map<String, Object>> table = loadTable(model);
             if (!table.containsKey(id)) {
                 throw new IllegalArgumentException("Not found: " + id);
             }
             table.put(id, Map.copyOf(record));
+            versionsFor(model).put(id, versionsFor(model).getOrDefault(id, 0L) + 1);
             saveTable(model, table);
         }
     }
@@ -83,13 +95,45 @@ public final class FileRecordStore implements RecordStorePort {
         synchronized (lockFor(model)) {
             Map<String, Map<String, Object>> table = loadTable(model);
             if (table.remove(id) != null) {
+                versionsFor(model).remove(id);
                 saveTable(model, table);
             }
         }
     }
 
+    @Override
+    public long versionOf(String model, String id) {
+        synchronized (lockFor(model)) {
+            loadTable(model); // 惰性加载：确保重启后版本缓存从数据文件恢复
+            return versionsFor(model).getOrDefault(id, 0L);
+        }
+    }
+
+    @Override
+    public boolean casUpdate(String model, String id, long expectedVersion, Map<String, Object> record) {
+        RecordChecks.requireNoNullValues(model, id, record);
+        synchronized (lockFor(model)) {
+            Map<String, Map<String, Object>> table = loadTable(model);
+            if (!table.containsKey(id)) {
+                return false;
+            }
+            long current = versionsFor(model).getOrDefault(id, 0L);
+            if (current != expectedVersion) {
+                return false;
+            }
+            table.put(id, Map.copyOf(record));
+            versionsFor(model).put(id, current + 1);
+            saveTable(model, table);
+            return true;
+        }
+    }
+
     private Object lockFor(String model) {
         return tableLocks.computeIfAbsent(model, k -> new Object());
+    }
+
+    private Map<String, Long> versionsFor(String model) {
+        return versions.computeIfAbsent(model, m -> new ConcurrentHashMap<>());
     }
 
     private Map<String, Map<String, Object>> loadTable(String model) {
@@ -105,7 +149,12 @@ public final class FileRecordStore implements RecordStorePort {
                         String[] cols = line.split("\t");
                         String id = decode(cols[0]);
                         Map<String, Object> record = new LinkedHashMap<>();
+                        long version = 0L;
                         for (int i = 1; i < cols.length; i++) {
+                            if (cols[i].startsWith(VERSION_FIELD + "=")) {
+                                version = (Long) decodeValue(cols[i].substring(VERSION_FIELD.length() + 1));
+                                continue;
+                            }
                             int eq = cols[i].indexOf('=');
                             if (eq < 0) {
                                 continue;
@@ -114,6 +163,9 @@ public final class FileRecordStore implements RecordStorePort {
                             record.put(key, decodeValue(cols[i].substring(eq + 1)));
                         }
                         table.put(id, Map.copyOf(record));
+                        if (version > 0) {
+                            versionsFor(m).put(id, version);
+                        }
                     }
                 } catch (IOException e) {
                     throw new UncheckedIOException("Failed to read table: " + file, e);
@@ -125,9 +177,12 @@ public final class FileRecordStore implements RecordStorePort {
 
     private void saveTable(String model, Map<String, Map<String, Object>> table) {
         Path file = tableFile(model);
+        Map<String, Long> tableVersions = versionsFor(model);
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<String, Map<String, Object>> entry : table.entrySet()) {
             sb.append(encode(entry.getKey()));
+            sb.append('\t').append(VERSION_FIELD).append("=L:")
+                    .append(tableVersions.getOrDefault(entry.getKey(), 0L));
             for (Map.Entry<String, Object> field : entry.getValue().entrySet()) {
                 if (field.getValue() == null) {
                     continue;

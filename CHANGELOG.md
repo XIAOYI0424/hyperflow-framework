@@ -367,6 +367,14 @@
 - 局域网服务器 `XXX` 建立 ED25519 SSH 免密密钥；18082 独立业务实例（jar + `models.json` + `BusinessHandler` 字节码）实机验收全部通过；更新 `逻辑文档/20270101_框架目标评估_只写业务即可部署.md`（目标达成度约 95%）与 `docs/GETTING_STARTED.md`。
 - 默认构建 **221 项** / `-Pprod-adapters` **244 项**测试全绿，文档数字校验与许可证双扫描通过；积压的 9 个本地提交与本轮交付一并推送 `origin/main`。
 
+## 补齐 AF~AI · 答题实测反馈的框架补齐（2027-01-01）
+
+- **阶段 AF · 受治理业务查询**：新增 `spi.data.RecordQuery/RecordQueryResult` 与 `adapters.business.BusinessGateway`（过滤/排序/分页，权限过滤先行），`CrudEngine.query` 与 MCP `CrudRecordQueryAdapter` 同步支持条件查询；`Running.gateway()` 暴露业务网关。
+- **阶段 AG · 存储完整性**：存储入口 null 值字段级明确报错（`RecordChecks`，根治 `Map.copyOf` 裸 NPE）；`CrudEngine.create` 可空字段显式 null 视为缺省；`RecordStorePort` 新增 `versionOf/casUpdate` 乐观锁（文件存储版本号持久化为 `_v` 字段，重启可恢复），答题交卷改用 CAS 判分。
+- **阶段 AH · 持久化序列器**：新增 `spi.data.SequencerPort` + `FileSequencer/InMemorySequencer`，`HyperFlowApplication` 自动装配；业务主键不再自管 AtomicLong + 重启扫描 maxId。
+- **阶段 AI · 规则复用与结构化错误**：`PayloadValidator` + `BusinessGateway.validate` 复用 models.json 声明式规则；`/actions/*` 错误响应结构化为 `{"error":code,"detail":msg}`。
+- 测试 221→**236 项**（新增 15 项），生产 Profile 244→**259 项**；SPI 接口 34→**38 个**；答题系统冒烟 27/27 通过，文档数字校验与 ArchUnit 红线全过。详见 [`逻辑文档/20270101_补齐AF至AI_答题实测反馈的框架补齐.md`](逻辑文档/20270101_补齐AF至AI_答题实测反馈的框架补齐.md)。
+
 ## 完整示例 · 在线答题系统（2027-01-01）
 
 - 新增 `examples/quiz/`：`models.json`（`Question`/`Exam`/`Attempt` 三模型 + 字段规则/关系/敏感字段）+ `QuizApp.java`（纯业务动作：题库增改删/批量导入/组卷/发布关闭/开始恢复答题/交卷判分/结果/统计）+ 单文件 Web 界面 `index.html`（题库管理、试卷管理、限时答题、成绩与统计四页签）。

@@ -18,4 +18,21 @@ public interface RecordStorePort {
     void update(String model, String id, Map<String, Object> record);
 
     void delete(String model, String id);
+
+    /**
+     * 记录当前版本号：每次 insert 从 1 开始、每次 update/CAS 成功后自增。
+     * 不支持的实现返回 {@code -1}；历史存量数据（无版本记录）视为 0。
+     */
+    default long versionOf(String model, String id) {
+        return -1L;
+    }
+
+    /**
+     * 乐观锁更新（CAS）：仅当当前版本号等于 {@code expectedVersion} 时写入新记录
+     * 并将版本号 +1，返回是否成功；失败时原记录保持不变。
+     * 不支持的实现返回 {@code false} 且不做任何修改。
+     */
+    default boolean casUpdate(String model, String id, long expectedVersion, Map<String, Object> record) {
+        return false;
+    }
 }

@@ -4,7 +4,9 @@ import io.github.xiaoyi0424.hyperflow.action.crud.CrudEngine;
 import io.github.xiaoyi0424.hyperflow.domain.context.BizContext;
 import io.github.xiaoyi0424.hyperflow.metadata.compile.ExecutionPlan;
 import io.github.xiaoyi0424.hyperflow.metadata.store.ExecutionPlanStore;
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordQuery;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordQueryPort;
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordQueryResult;
 
 import java.util.List;
 import java.util.Map;
@@ -25,8 +27,16 @@ public final class CrudRecordQueryAdapter implements RecordQueryPort {
 
     @Override
     public List<Map<String, Object>> query(String modelName, BizContext context) {
-        ExecutionPlan plan = planStore.latest(modelName)
+        return crudEngine.list(plan(modelName), context);
+    }
+
+    @Override
+    public RecordQueryResult query(String modelName, RecordQuery query, BizContext context) {
+        return crudEngine.query(plan(modelName), query, context);
+    }
+
+    private ExecutionPlan plan(String modelName) {
+        return planStore.latest(modelName)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown model: " + modelName));
-        return crudEngine.list(plan, context);
     }
 }

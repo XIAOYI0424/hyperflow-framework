@@ -5,8 +5,11 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import io.github.xiaoyi0424.hyperflow.action.ActionRegistry;
 import io.github.xiaoyi0424.hyperflow.action.crud.CrudEngine;
+import io.github.xiaoyi0424.hyperflow.adapters.business.BusinessGateway;
 import io.github.xiaoyi0424.hyperflow.adapters.config.ModelConfigLoader;
 import io.github.xiaoyi0424.hyperflow.adapters.observability.TraceRecorder;
+import io.github.xiaoyi0424.hyperflow.adapters.sequencer.FileSequencer;
+import io.github.xiaoyi0424.hyperflow.adapters.sequencer.InMemorySequencer;
 import io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown;
 import io.github.xiaoyi0424.hyperflow.adapters.store.AttributePermissionProvider;
 import io.github.xiaoyi0424.hyperflow.adapters.store.CollectingAuditSink;
@@ -21,11 +24,13 @@ import io.github.xiaoyi0424.hyperflow.domain.exception.BizException;
 import io.github.xiaoyi0424.hyperflow.metadata.compile.ExecutionPlan;
 import io.github.xiaoyi0424.hyperflow.metadata.compile.ModelCompiler;
 import io.github.xiaoyi0424.hyperflow.metadata.model.ModelDef;
+import io.github.xiaoyi0424.hyperflow.metadata.store.ExecutionPlanStore;
 import io.github.xiaoyi0424.hyperflow.metadata.store.InMemoryExecutionPlanStore;
 import io.github.xiaoyi0424.hyperflow.spi.BusinessHandler;
 import io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier;
 import io.github.xiaoyi0424.hyperflow.spi.cache.CachePort;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
+import io.github.xiaoyi0424.hyperflow.spi.data.SequencerPort;
 import io.github.xiaoyi0424.hyperflow.spi.governance.FieldMasker;
 import io.github.xiaoyi0424.hyperflow.spi.stability.StabilityStage;
 import io.github.xiaoyi0424.hyperflow.stability.audit.AuditStage;
@@ -78,12 +83,17 @@ public final class HyperFlowApplication {
         private final int port;
         private final CrudHttpAdapter adapter;
         private final GracefulShutdown shutdown;
+        private final BusinessGateway gateway;
+        private final SequencerPort sequencer;
 
-        private Running(HttpServer server, CrudHttpAdapter adapter, int port, GracefulShutdown shutdown) {
+        private Running(HttpServer server, CrudHttpAdapter adapter, int port, GracefulShutdown shutdown,
+                        BusinessGateway gateway, SequencerPort sequencer) {
             this.server = server;
             this.adapter = adapter;
             this.port = port;
             this.shutdown = shutdown;
+            this.gateway = gateway;
+            this.sequencer = sequencer;
         }
 
         public int port() {
@@ -92,6 +102,16 @@ public final class HyperFlowApplication {
 
         public CrudHttpAdapter adapter() {
             return adapter;
+        }
+
+        /** 业务网关：受治理数据查询与声明式规则校验的统一入口。 */
+        public BusinessGateway gateway() {
+            return gateway;
+        }
+
+        /** 宿主序列器：业务主键单调递增、重启不回退。 */
+        public SequencerPort sequencer() {
+            return sequencer;
         }
 
         public GracefulShutdown shutdown() {
@@ -123,6 +143,7 @@ public final class HyperFlowApplication {
         private Path fileStoreDir;
         private FieldMasker masker;
         private CachePort cache;
+        private SequencerPort sequencer;
         private List<StabilityStage> customStages;
         private TokenVerifier tokenVerifier;
         private String corsOrigin;
@@ -169,6 +190,12 @@ public final class HyperFlowApplication {
         /** 挂载缓存端口：模型声明 cacheTtlSec > 0 时启用单条查询读缓存与写失效。 */
         public Builder withCache(CachePort cachePort) {
             this.cache = cachePort;
+            return this;
+        }
+
+        /** 挂载序列器：缺省时文件存储场景使用 FileSequencer（持久化），否则使用内存序列器。 */
+        public Builder withSequencer(SequencerPort sequencerPort) {
+            this.sequencer = Objects.requireNonNull(sequencerPort, "sequencer");
             return this;
         }
 
@@ -243,8 +270,15 @@ public final class HyperFlowApplication {
                     ? customStages
                     : defaultStages(tracer, timeoutSeconds);
             CrudEngine engine = new CrudEngine(actualStore, new AttributePermissionProvider(), masker, cache);
+            ExecutionPlanStore planStore = new InMemoryExecutionPlanStore();
+            SequencerPort effectiveSequencer = sequencer != null
+                    ? sequencer
+                    : fileStoreDir != null
+                            ? new FileSequencer(fileStoreDir.resolve("sequencer").resolve("sequences.dat"))
+                            : new InMemorySequencer();
+            BusinessGateway gateway = new BusinessGateway(planStore, engine);
             GracefulShutdown shutdown = new GracefulShutdown();
-            CrudHttpAdapter adapter = new CrudHttpAdapter(new InMemoryExecutionPlanStore(), engine, stages)
+            CrudHttpAdapter adapter = new CrudHttpAdapter(planStore, engine, stages)
                     .withMetrics(metrics)
                     .withTracer(tracer)
                     .withGracefulShutdown(shutdown)
@@ -281,7 +315,7 @@ public final class HyperFlowApplication {
                         metrics, tracer, shutdown, effectiveVerifier));
             }
             HttpServer server = adapter.start(port);
-            return new Running(server, adapter, server.getAddress().getPort(), shutdown);
+            return new Running(server, adapter, server.getAddress().getPort(), shutdown, gateway, effectiveSequencer);
         }
     }
 
@@ -362,10 +396,12 @@ public final class HyperFlowApplication {
                 case "STABILITY.BULKHEAD_FULL" -> 429;
                 default -> 400;
             };
-            respond(exchange, status, "{\"error\":\"" + e.errorCode().code() + "\"}");
+            respond(exchange, status, "{\"error\":" + JsonCodec.write(e.errorCode().code())
+                    + ",\"detail\":" + JsonCodec.write(String.valueOf(e.getMessage())) + "}");
         } catch (IllegalArgumentException e) {
             error[0] = true;
-            respond(exchange, 400, "{\"error\":" + JsonCodec.write(String.valueOf(e.getMessage())) + "}");
+            respond(exchange, 400, "{\"error\":\"BAD_REQUEST\",\"detail\":"
+                    + JsonCodec.write(String.valueOf(e.getMessage())) + "}");
         } catch (RuntimeException e) {
             error[0] = true;
             respond(exchange, 500, "{\"error\":\"INTERNAL\",\"detail\":\""

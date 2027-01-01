@@ -1,10 +1,14 @@
+import io.github.xiaoyi0424.hyperflow.adapters.business.BusinessGateway;
 import io.github.xiaoyi0424.hyperflow.adapters.http.HyperFlowApplication;
 import io.github.xiaoyi0424.hyperflow.adapters.store.FileRecordStore;
 import io.github.xiaoyi0424.hyperflow.control.json.JsonCodec;
 import io.github.xiaoyi0424.hyperflow.domain.command.JsonCommand;
 import io.github.xiaoyi0424.hyperflow.domain.context.BizContext;
 import io.github.xiaoyi0424.hyperflow.spi.BusinessHandler;
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordQuery;
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordQueryResult;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
+import io.github.xiaoyi0424.hyperflow.spi.data.SequencerPort;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -66,6 +70,9 @@ public final class QuizApp {
                 .withStaticSite("/quiz/", uiDir)
                 .start(port);
 
+        // 接入宿主能力：受治理业务网关（条件查询/规则校验）与持久化序列器
+        quiz.bind(app.gateway(), app.sequencer());
+
         System.out.println("HyperFlow Quiz listening: http://127.0.0.1:" + app.port() + "/quiz/");
         System.out.println("  Models:  " + modelFile.toAbsolutePath());
         System.out.println("  Data:    " + dataDir.toAbsolutePath());
@@ -89,12 +96,46 @@ public final class QuizApp {
         private final AtomicLong questionSeq;
         private final AtomicLong examSeq;
         private final AtomicLong attemptSeq;
+        private volatile BusinessGateway gateway;
+        private volatile SequencerPort sequencer;
 
         public QuizService(RecordStorePort store) {
             this.store = Objects.requireNonNull(store, "store");
             this.questionSeq = new AtomicLong(maxId(store, Q));
             this.examSeq = new AtomicLong(maxId(store, E));
             this.attemptSeq = new AtomicLong(maxId(store, A));
+        }
+
+        /**
+         * 绑定宿主能力（启动后调用）：BusinessGateway 提供受治理条件查询与声明式规则校验，
+         * SequencerPort 提供持久化主键序列。未绑定时退化为本地 AtomicLong（便于单元测试）。
+         */
+        public void bind(BusinessGateway gateway, SequencerPort sequencer) {
+            this.gateway = gateway;
+            this.sequencer = sequencer;
+            // 序列器从存量数据恢复水位，避免重启后与既有主键冲突
+            advanceSequence(sequencer, "quiz.question", maxId(store, Q));
+            advanceSequence(sequencer, "quiz.exam", maxId(store, E));
+            advanceSequence(sequencer, "quiz.attempt", maxId(store, A));
+        }
+
+        private static void advanceSequence(SequencerPort sequencer, String name, long maxExistingId) {
+            while (sequencer.current(name) < maxExistingId) {
+                sequencer.next(name);
+            }
+        }
+
+        private long nextId(String sequenceName) {
+            SequencerPort seq = sequencer;
+            if (seq != null) {
+                return seq.next(sequenceName);
+            }
+            return switch (sequenceName) {
+                case "quiz.question" -> questionSeq.incrementAndGet();
+                case "quiz.exam" -> examSeq.incrementAndGet();
+                case "quiz.attempt" -> attemptSeq.incrementAndGet();
+                default -> throw new IllegalArgumentException("Unknown sequence: " + sequenceName);
+            };
         }
 
         // ---------------------------------------------------------------- 题库
@@ -137,9 +178,10 @@ public final class QuizApp {
 
         public Map<String, Object> createQuestion(JsonCommand cmd, BizContext ctx) {
             Map<String, Object> record = normalizeQuestion(cmd.body(), null, ctx);
-            long id = questionSeq.incrementAndGet();
+            long id = nextId("quiz.question");
             record.put("id", id);
             record.put("created_at", System.currentTimeMillis());
+            requireDeclaredRules(record);
             store.insert(Q, String.valueOf(id), record);
             return questionView(record, true);
         }
@@ -189,9 +231,10 @@ public final class QuizApp {
             List<Long> ids = new ArrayList<>();
             long now = System.currentTimeMillis();
             for (Map<String, Object> record : records) {
-                long id = questionSeq.incrementAndGet();
+                long id = nextId("quiz.question");
                 record.put("id", id);
                 record.put("created_at", now);
+                requireDeclaredRules(record);
                 store.insert(Q, String.valueOf(id), record);
                 ids.add(id);
             }
@@ -281,7 +324,7 @@ public final class QuizApp {
             if (duration < 1 || duration > 240) {
                 throw new IllegalArgumentException("考试时长必须在 1~240 分钟之间");
             }
-            long id = examSeq.incrementAndGet();
+            long id = nextId("quiz.exam");
             long now = System.currentTimeMillis();
             Map<String, Object> record = new LinkedHashMap<>();
             record.put("id", id);
@@ -357,7 +400,7 @@ public final class QuizApp {
                 }
             }
             List<Long> qids = parseIds(exam.get("question_ids"));
-            long attemptId = attemptSeq.incrementAndGet();
+            long attemptId = nextId("quiz.attempt");
             long deadline = now + asLong(exam.get("duration_minutes")) * 60_000L;
             Map<String, Object> attempt = new LinkedHashMap<>();
             attempt.put("id", attemptId);
@@ -385,66 +428,71 @@ public final class QuizApp {
 
         public Map<String, Object> submitExam(JsonCommand cmd, BizContext ctx) {
             long attemptId = cmd.requiredLong("attemptId");
-            Map<String, Object> attempt = requireOwned(A, attemptId, ctx);
-            if (!Objects.equals(attempt.get("user_id"), ctx.userId())
-                    && !"all".equals(ctx.attributes().getOrDefault("hf.dataPerm", "self"))) {
-                throw new IllegalArgumentException("无权提交他人的答卷");
-            }
-            if ("GRADED".equals(attempt.get("status"))) {
-                return gradedView(attempt);
-            }
-            if ("EXPIRED".equals(attempt.get("status"))) {
-                throw new IllegalArgumentException("答卷已超时失效，请重新开始答题");
-            }
-            long now = System.currentTimeMillis();
-            if (now > asLong(attempt.get("deadline_at")) + GRACE_MS) {
-                attempt.put("status", "EXPIRED");
-                store.update(A, String.valueOf(attemptId), attempt);
-                throw new IllegalArgumentException("答题已超时，本次答卷已失效");
-            }
             Map<String, String> submitted = extractAnswers(cmd.body().get("answers"));
-            List<Long> qids = parseIds(attempt.get("question_ids"));
-            long score = 0;
-            int correctCount = 0;
-            List<Map<String, Object>> detail = new ArrayList<>();
-            for (Long qid : qids) {
-                Map<String, Object> question = store.findById(Q, String.valueOf(qid)).orElse(null);
-                if (question == null) {
-                    continue;
+            for (int retry = 0; retry < 3; retry++) {
+                Map<String, Object> attempt = requireOwned(A, attemptId, ctx);
+                if (!Objects.equals(attempt.get("user_id"), ctx.userId())
+                        && !"all".equals(ctx.attributes().getOrDefault("hf.dataPerm", "self"))) {
+                    throw new IllegalArgumentException("无权提交他人的答卷");
                 }
-                String type = String.valueOf(question.get("type"));
-                String correctAnswer = normalizeAnswer(type, String.valueOf(question.get("answer")));
-                String userAnswer = normalizeAnswer(type, submitted.get(String.valueOf(qid)));
-                boolean correct = userAnswer != null && userAnswer.equals(correctAnswer);
-                long qScore = asLong(question.get("score"));
-                if (correct) {
-                    score += qScore;
-                    correctCount++;
+                if ("GRADED".equals(attempt.get("status"))) {
+                    return gradedView(attempt);
                 }
-                Map<String, Object> row = new LinkedHashMap<>();
-                row.put("questionId", qid);
-                row.put("type", type);
-                row.put("stem", question.get("stem"));
-                row.put("options", optionsOf(question));
-                row.put("yourAnswer", userAnswer == null ? "" : userAnswer);
-                row.put("correctAnswer", correctAnswer);
-                row.put("correct", correct);
-                row.put("score", correct ? qScore : 0L);
-                row.put("maxScore", qScore);
-                row.put("analysis", question.get("analysis") == null ? "" : question.get("analysis"));
-                detail.add(row);
+                if ("EXPIRED".equals(attempt.get("status"))) {
+                    throw new IllegalArgumentException("答卷已超时失效，请重新开始答题");
+                }
+                long now = System.currentTimeMillis();
+                if (now > asLong(attempt.get("deadline_at")) + GRACE_MS) {
+                    attempt.put("status", "EXPIRED");
+                    store.update(A, String.valueOf(attemptId), attempt);
+                    throw new IllegalArgumentException("答题已超时，本次答卷已失效");
+                }
+                long score = 0;
+                int correctCount = 0;
+                List<Map<String, Object>> detail = new ArrayList<>();
+                for (Long qid : parseIds(attempt.get("question_ids"))) {
+                    Map<String, Object> question = store.findById(Q, String.valueOf(qid)).orElse(null);
+                    if (question == null) {
+                        continue;
+                    }
+                    String type = String.valueOf(question.get("type"));
+                    String correctAnswer = normalizeAnswer(type, String.valueOf(question.get("answer")));
+                    String userAnswer = normalizeAnswer(type, submitted.get(String.valueOf(qid)));
+                    boolean correct = userAnswer != null && userAnswer.equals(correctAnswer);
+                    long qScore = asLong(question.get("score"));
+                    if (correct) {
+                        score += qScore;
+                        correctCount++;
+                    }
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("questionId", qid);
+                    row.put("type", type);
+                    row.put("stem", question.get("stem"));
+                    row.put("options", optionsOf(question));
+                    row.put("yourAnswer", userAnswer == null ? "" : userAnswer);
+                    row.put("correctAnswer", correctAnswer);
+                    row.put("correct", correct);
+                    row.put("score", correct ? qScore : 0L);
+                    row.put("maxScore", qScore);
+                    row.put("analysis", question.get("analysis") == null ? "" : question.get("analysis"));
+                    detail.add(row);
+                }
+                long durationSec = Math.max(0, (now - asLong(attempt.get("started_at"))) / 1000L);
+                attempt.put("answers", JsonCodec.write(submitted));
+                attempt.put("score", score);
+                attempt.put("passed", score >= asLong(attempt.get("pass_score")));
+                attempt.put("correct_count", (long) correctCount);
+                attempt.put("status", "GRADED");
+                attempt.put("submitted_at", now);
+                attempt.put("duration_sec", durationSec);
+                attempt.put("detail", JsonCodec.write(detail));
+                // CAS 乐观锁提交：判分为确定性计算，并发交卷冲突时重读重判，避免相互覆盖
+                long expected = store.versionOf(A, String.valueOf(attemptId));
+                if (store.casUpdate(A, String.valueOf(attemptId), expected, attempt)) {
+                    return gradedView(attempt);
+                }
             }
-            long durationSec = Math.max(0, (now - asLong(attempt.get("started_at"))) / 1000L);
-            attempt.put("answers", JsonCodec.write(submitted));
-            attempt.put("score", score);
-            attempt.put("passed", score >= asLong(attempt.get("pass_score")));
-            attempt.put("correct_count", (long) correctCount);
-            attempt.put("status", "GRADED");
-            attempt.put("submitted_at", now);
-            attempt.put("duration_sec", durationSec);
-            attempt.put("detail", JsonCodec.write(detail));
-            store.update(A, String.valueOf(attemptId), attempt);
-            return gradedView(attempt);
+            throw new IllegalStateException("答卷并发更新冲突，请稍后重试");
         }
 
         public Map<String, Object> examResult(JsonCommand cmd, BizContext ctx) {
@@ -461,9 +509,19 @@ public final class QuizApp {
         }
 
         public Map<String, Object> myAttempts(JsonCommand cmd, BizContext ctx) {
+            List<Map<String, Object>> all;
+            BusinessGateway gw = gateway;
+            if (gw != null) {
+                // 受治理条件查询：过滤（本人答卷）与排序（开始时间倒序）下推
+                RecordQueryResult result = gw.query("Attempt", RecordQuery.none()
+                        .withFilter("user_id", ctx.userId())
+                        .withOrder(RecordQuery.Order.desc("started_at")), ctx);
+                all = new ArrayList<>(result.items());
+            } else {
+                all = new ArrayList<>(listTenant(A, ctx));
+                all.sort(Comparator.comparingLong((Map<String, Object> r) -> asLong(r.get("started_at"))).reversed());
+            }
             List<Map<String, Object>> out = new ArrayList<>();
-            List<Map<String, Object>> all = new ArrayList<>(listTenant(A, ctx));
-            all.sort(Comparator.comparingLong((Map<String, Object> r) -> asLong(r.get("started_at"))).reversed());
             for (Map<String, Object> r : all) {
                 if (!Objects.equals(r.get("user_id"), ctx.userId())) {
                     continue;
@@ -694,11 +752,20 @@ public final class QuizApp {
         private Map<String, Object> insertQuestion(Map<String, Object> seed, BizContext ctx) {
             Map<String, Object> input = new LinkedHashMap<>(seed);
             Map<String, Object> record = normalizeQuestion(input, null, ctx);
-            long id = questionSeq.incrementAndGet();
+            long id = nextId("quiz.question");
             record.put("id", id);
             record.put("created_at", System.currentTimeMillis());
+            requireDeclaredRules(record);
             store.insert(Q, String.valueOf(id), record);
             return record;
+        }
+
+        /** 声明式规则复用：写入前经 BusinessGateway 按 models.json 的 rules 兜底校验（未绑定网关时跳过）。 */
+        private void requireDeclaredRules(Map<String, Object> record) {
+            BusinessGateway gw = gateway;
+            if (gw != null) {
+                gw.validate("Question", record);
+            }
         }
 
         private static Map<String, Object> q(String category, String difficulty, String type, String stem,
@@ -717,6 +784,8 @@ public final class QuizApp {
         }
 
         private List<Map<String, Object>> resolveExamQuestions(JsonCommand cmd, BizContext ctx) {
+            // 题库是租户共享资源（学生要答他人出的题），此处必须租户级读取，
+            // 不能走调用者行级权限的网关查询（self 权限会漏掉他人出的题）
             List<Map<String, Object>> active = new ArrayList<>();
             for (Map<String, Object> q : listTenant(Q, ctx)) {
                 if ("ACTIVE".equals(q.get("status"))) {

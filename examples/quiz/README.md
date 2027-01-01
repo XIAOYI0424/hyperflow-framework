@@ -63,3 +63,13 @@ bash examples/quiz/smoke-test.sh
 - 示例使用 `StaticTokenVerifier` 单令牌身份（`alice/t1`），生产应接入 `UnifiedTokenVerifier`（HS256/RS256/JWKS）并按角色拆分管理端与考生端权限。
 - 题目 `answer` 与答卷 `detail` 声明为 `sensitive`，自动 CRUD 默认不返回；答题视图由 `exam.start` 业务动作显式裁剪。
 - 数据默认落盘 `data/quiz`（`FileRecordStore`），重启不丢失；也可替换为 `JdbcRecordStore` / 分片存储而不改业务代码。
+
+## 框架能力接入（补齐 AF~AI 后）
+
+本示例同时作为框架新能力的演示载体：
+
+- **受治理规则校验**：题目写入前经 `BusinessGateway.validate("Question", record)` 复用 `models.json` 声明式 rules 兜底（业务自身的题型/选项/答案一致性校验无法声明式表达，仍由 `normalizeQuestion` 负责）。
+- **持久化序列器**：三张表主键经 `Running.sequencer()`（`FileSequencer`，落盘于 `data/quiz/sequencer/`）发放，重启不回退；绑定时自动从存量数据恢复水位，序列号与既有记录不冲突。
+- **CAS 乐观锁判分**：`exam.submit` 采用「读版本 → 确定性判分 → `casUpdate` 提交」，并发交卷冲突自动重读重判，杜绝相互覆盖。
+- **错误提示**：结构化错误体 `{"error":"BAD_REQUEST","detail":"…"}`，前端提示优先展示 `detail`。
+- **查询语义边界**：题库是租户共享资源（学生要答他人出的题），组卷选题走 `RecordStorePort` 租户级读取；本人答卷列表（`exam.myAttempts`）等用户域数据才适合走调用者权限的网关查询。

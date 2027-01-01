@@ -3,14 +3,16 @@ package io.github.xiaoyi0424.hyperflow.action.crud;
 import io.github.xiaoyi0424.hyperflow.domain.context.BizContext;
 import io.github.xiaoyi0424.hyperflow.metadata.compile.ExecutionPlan;
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldDef;
-import io.github.xiaoyi0424.hyperflow.metadata.model.FieldRule;
 import io.github.xiaoyi0424.hyperflow.metadata.model.RelationDef;
 import io.github.xiaoyi0424.hyperflow.spi.cache.CachePort;
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordQuery;
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordQueryResult;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
 import io.github.xiaoyi0424.hyperflow.spi.governance.FieldMasker;
 import io.github.xiaoyi0424.hyperflow.spi.permission.PermissionProvider;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,11 +50,11 @@ public final class CrudEngine {
     }
 
     public Map<String, Object> create(ExecutionPlan plan, Map<String, Object> payload, BizContext ctx) {
-        Map<String, Object> record = new LinkedHashMap<>(payload);
+        Map<String, Object> record = normalizePayload(plan, payload);
         if (plan.tenantScoped()) {
             record.put("tenant_id", ctx.tenantId());
         }
-        validate(plan, record);
+        PayloadValidator.validate(plan, record);
         Object id = record.get(plan.primaryKey());
         if (id == null) {
             throw new IllegalArgumentException("Missing primary key: " + plan.primaryKey());
@@ -141,44 +143,90 @@ public final class CrudEngine {
         return new PageResult(all.subList(from, to), total, pageNo, pageSize);
     }
 
+    /**
+     * 受治理条件查询：权限过滤先行，再应用等值过滤、排序与分页。
+     * 查询条件只能缩小范围，无法用于越权读取；返回项经过列级权限投影与脱敏。
+     */
+    public RecordQueryResult query(ExecutionPlan plan, RecordQuery query, BizContext ctx) {
+        Objects.requireNonNull(query, "query");
+        List<Map<String, Object>> filtered = new ArrayList<>();
+        for (Map<String, Object> rec : store.findAll(plan.tableName())) {
+            if (!allowed(plan, rec, ctx) || !matchesFilters(query.filters(), rec)) {
+                continue;
+            }
+            filtered.add(rec);
+        }
+        long total = filtered.size();
+        if (!query.orders().isEmpty()) {
+            Comparator<Map<String, Object>> comparator = (a, b) -> 0;
+            for (RecordQuery.Order order : query.orders()) {
+                Comparator<Map<String, Object>> next = Comparator.comparing(
+                        r -> r.get(order.field()), CrudEngine::compareValues);
+                if (order.descending()) {
+                    next = next.reversed();
+                }
+                comparator = comparator.thenComparing(next);
+            }
+            filtered.sort(comparator);
+        }
+        List<Map<String, Object>> pageItems = filtered;
+        if (query.paged()) {
+            int from = Math.min((query.pageNo() - 1) * query.pageSize(), filtered.size());
+            int to = Math.min(from + query.pageSize(), filtered.size());
+            pageItems = filtered.subList(from, to);
+        }
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> rec : pageItems) {
+            items.add(project(plan, rec, ctx));
+        }
+        return new RecordQueryResult(total, items);
+    }
+
+    /** 等值过滤：数值按数值比较，其余按字符串比较。 */
+    private static boolean matchesFilters(Map<String, Object> filters, Map<String, Object> record) {
+        for (Map.Entry<String, Object> f : filters.entrySet()) {
+            Object actual = record.get(f.getKey());
+            Object expected = f.getValue();
+            if (expected instanceof Number en && actual instanceof Number an) {
+                if (en.doubleValue() != an.doubleValue()) {
+                    return false;
+                }
+            } else if (!Objects.equals(String.valueOf(actual), String.valueOf(expected))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int compareValues(Object a, Object b) {
+        if (a instanceof Number na && b instanceof Number nb) {
+            return Double.compare(na.doubleValue(), nb.doubleValue());
+        }
+        return String.valueOf(a).compareTo(String.valueOf(b));
+    }
+
     public void delete(ExecutionPlan plan, Object id, BizContext ctx) {
         findById(plan, id, ctx).orElseThrow(() -> new IllegalArgumentException("Not found or forbidden: " + id));
         store.delete(plan.tableName(), String.valueOf(id));
         evictCache(plan, id);
     }
 
-    /** 字段级校验：必填、类型、未知字段与声明式规则（范围/枚举/长度/正则）。 */
-    private void validate(ExecutionPlan plan, Map<String, Object> payload) {
-        for (FieldDef field : plan.fields().values()) {
-            Object v = payload.get(field.name());
-            if (v == null && !field.nullable() && !field.primaryKey()) {
-                throw new IllegalArgumentException("Missing required field: " + field.name());
+    /**
+     * 负载归一化：可空字段显式 null 视为缺省（不写入记录），
+     * 非空/未知字段保留原值以便校验给出明确报错。
+     */
+    private static Map<String, Object> normalizePayload(ExecutionPlan plan, Map<String, Object> payload) {
+        Map<String, Object> record = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : payload.entrySet()) {
+            if (entry.getValue() == null) {
+                FieldDef field = plan.field(entry.getKey()).orElse(null);
+                if (field != null && field.nullable() && !field.primaryKey()) {
+                    continue;
+                }
             }
-            if (v != null && !matchesType(field, v)) {
-                throw new IllegalArgumentException("Type mismatch for field: " + field.name());
-            }
+            record.put(entry.getKey(), entry.getValue());
         }
-        for (String key : payload.keySet()) {
-            if (!plan.fields().containsKey(key)) {
-                throw new IllegalArgumentException("Unknown field: " + key);
-            }
-        }
-        for (Map.Entry<String, FieldRule> entry : plan.fieldRules().entrySet()) {
-            Object value = payload.get(entry.getKey());
-            if (value != null && entry.getValue() != null) {
-                entry.getValue().validate(entry.getKey(), value);
-            }
-        }
-    }
-
-    private boolean matchesType(FieldDef field, Object value) {
-        return switch (field.type()) {
-            case LONG -> value instanceof Long || value instanceof Integer;
-            case STRING -> value instanceof String;
-            case DECIMAL -> value instanceof Number;
-            case BOOLEAN -> value instanceof Boolean;
-            case DATETIME -> value instanceof String || value instanceof Long;
-        };
+        return record;
     }
 
     private boolean allowed(ExecutionPlan plan, Map<String, Object> record, BizContext ctx) {

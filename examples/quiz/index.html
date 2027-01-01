@@ -203,7 +203,9 @@ async function api(path, opts = {}) {
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
   if (!res.ok) {
-    const msg = data && (data.error || data.message) ? (data.error || data.message) : ('HTTP ' + res.status);
+    const msg = data && typeof data === 'object'
+        ? (data.detail || data.error || data.message || ('HTTP ' + res.status))
+        : (data || ('HTTP ' + res.status));
     throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
   }
   return data;
