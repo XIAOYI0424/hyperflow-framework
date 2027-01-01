@@ -1,0 +1,30 @@
+{
+  "shards": [
+    {
+      "url": "jdbc:hsqldb:file:data/prod/db",
+      "user": "sa",
+      "password": ""
+    }
+  ],
+  "useReplicaReads": false,
+  "redis": {
+    "host": "127.0.0.1",
+    "port": 6379,
+    "timeoutMs": 2000
+  },
+  "nacos": {
+    "baseUrl": "http://127.0.0.1:8848",
+    "group": "DEFAULT_GROUP",
+    "tenant": ""
+  },
+  "event": {
+    "endpointUrl": "http://127.0.0.1:9000/events",
+    "timeoutMs": 3000
+  },
+  "shenYu": {
+    "baseUrl": "http://127.0.0.1:9095",
+    "token": "replace-with-your-shenyu-token",
+    "upstream": "127.0.0.1:8080",
+    "grayWeight": 30
+  }
+}

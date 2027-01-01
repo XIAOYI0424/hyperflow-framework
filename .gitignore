@@ -26,5 +26,9 @@ desktop.ini
 *.tmp
 logs/
 
+# Build artifacts & runtime data
+dist/
+data/
+
 # WorkBuddy project data (not part of framework sources)
 .workbuddy-ai/

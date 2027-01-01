@@ -12,6 +12,7 @@ import io.github.xiaoyi0424.hyperflow.adapters.store.JdbcRecordStore;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
 
 import java.io.IOException;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -150,5 +151,26 @@ public final class ProdHyperFlowServer {
         registrar.registerRoute("/api/t_order", config.shenYuUpstream(), config.shenYuGrayWeight());
 
         return new Running(http, bootstrap, cache, policy, publisher, registrar);
+    }
+
+    /**
+     * 配置化生产启动入口：
+     * {@code java -cp dist/hyperflow-demo.jar ...ProdHyperFlowServer config.json [port]}
+     * 配置文件由 {@link ProdConfigLoader} 解析为 {@link ProdRuntimeConfig}（分片 JDBC 数据源、Redis、
+     * Nacos、事件端点与 ShenYu 注册参数），启动前仍执行 fail-closed 探针门禁。
+     */
+    public static void main(String[] args) throws Exception {
+        if (args.length == 0) {
+            System.err.println("用法: ProdHyperFlowServer <config.json> [port]");
+            System.exit(1);
+            return;
+        }
+        int port = args.length > 1 ? Integer.parseInt(args[1]) : 8080;
+        ProdRuntimeConfig config = ProdConfigLoader.load(Paths.get(args[0]));
+        Running running = start(port, config);
+        System.out.println("ProdHyperFlowServer listening on http://127.0.0.1:" + running.port()
+                + " (shards=" + config.shardDataSources().size() + ")");
+        Runtime.getRuntime().addShutdownHook(new Thread(running::close));
+        Thread.currentThread().join();
     }
 }

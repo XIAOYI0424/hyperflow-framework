@@ -1,0 +1,25 @@
+{
+  "models": [
+    {
+      "name": "Product",
+      "version": 1,
+      "tenantScoped": true,
+      "dataPermField": "owner_user_id",
+      "cacheTtlSec": 30,
+      "fields": [
+        {"name": "id", "type": "LONG", "primaryKey": true},
+        {"name": "tenant_id", "type": "STRING", "required": true},
+        {"name": "owner_user_id", "type": "STRING", "required": true},
+        {"name": "name", "type": "STRING", "required": true, "label": "商品名"},
+        {"name": "price", "type": "DECIMAL", "required": true},
+        {"name": "status", "type": "STRING"},
+        {"name": "note", "type": "STRING", "sensitive": true}
+      ],
+      "rules": [
+        {"field": "price", "min": 0.01, "max": 100000},
+        {"field": "status", "enum": ["PENDING", "PAID"]},
+        {"field": "name", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9 _-]+$"}
+      ]
+    }
+  ]
+}

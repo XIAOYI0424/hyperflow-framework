@@ -71,6 +71,7 @@
       <label>列权限 X-Column-Perm
         <select id="columnPerm"><option value="all">all</option><option value="base">base（不含敏感列）</option></select>
       </label>
+      <label>令牌 Authorization（服务端开启认证时填写） <input id="apiToken" type="password" placeholder="Bearer token" style="min-width:150px" /></label>
       <button id="btnCheck">检查连接</button>
       <button id="btnSave" class="ghost">保存设置</button>
     </div>
@@ -172,10 +173,12 @@
     if (s.user) $("userId").value = s.user;
     if (s.dataPerm) $("dataPerm").value = s.dataPerm;
     if (s.columnPerm) $("columnPerm").value = s.columnPerm;
+    if (s.token) $("apiToken").value = s.token;
   }
   function saveSettings() {
     const s = { base: base(), tenant: $("tenantId").value.trim(), user: $("userId").value.trim(),
-      dataPerm: $("dataPerm").value, columnPerm: $("columnPerm").value };
+      dataPerm: $("dataPerm").value, columnPerm: $("columnPerm").value,
+      token: $("apiToken").value.trim() };
     try { localStorage.setItem(STORE_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
     return s;
   }
@@ -191,6 +194,8 @@
       "X-Data-Perm": $("dataPerm").value,
       "X-Column-Perm": $("columnPerm").value
     };
+    const token = $("apiToken").value.trim();
+    if (token) h["Authorization"] = "Bearer " + token;
     return Object.assign(h, extra || {});
   }
 

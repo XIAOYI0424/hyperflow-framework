@@ -27,13 +27,13 @@ spec:
             - containerPort: 8080
           readinessProbe:
             httpGet:
-              path: /openapi.json
+              path: /health/ready
               port: 8080
             initialDelaySeconds: 5
             periodSeconds: 5
           livenessProbe:
             httpGet:
-              path: /openapi.json
+              path: /health/live
               port: 8080
             initialDelaySeconds: 15
             periodSeconds: 10

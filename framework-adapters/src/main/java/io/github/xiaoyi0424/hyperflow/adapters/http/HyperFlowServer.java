@@ -133,6 +133,15 @@ public final class HyperFlowServer {
     public static Running start(int port, io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort store,
                                 String storeLabel, java.util.function.BooleanSupplier readyProbe,
                                 Path webDir, String corsOrigin) throws IOException {
+        return start(port, store, storeLabel, readyProbe, webDir, corsOrigin, null);
+    }
+
+    /** 启动服务（追加可选令牌校验器：生产环境建议启用认证，fail-closed）。 */
+    public static Running start(int port, io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort store,
+                                String storeLabel, java.util.function.BooleanSupplier readyProbe,
+                                Path webDir, String corsOrigin,
+                                io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier tokenVerifier)
+            throws IOException {
         ExecutionPlan plan = new ModelCompiler().compile(orderModel());
         DataMaskingPolicy masker = new DataMaskingPolicy(
                 Map.of("internal_note", DataMaskingPolicy.DataLevel.SECRET));
@@ -195,6 +204,9 @@ public final class HyperFlowServer {
         }
         if (corsOrigin != null && !corsOrigin.isBlank()) {
             adapter.withCors(corsOrigin);
+        }
+        if (tokenVerifier != null) {
+            adapter.withTokenVerifier(tokenVerifier);
         }
         adapter.withEndpoint("/compliance", exchange -> {
             Map<String, Object> snapshot = metrics.snapshot();
@@ -316,13 +328,29 @@ public final class HyperFlowServer {
         Path dataDir = Paths.get(args.length > 1 ? args[1] : "data/hyperflow");
         Path webDir = resolveWebDir(args);
         String corsOrigin = resolveCorsOrigin(args);
-        Running running = start(port, new FileRecordStore(dataDir), "file", () -> true, webDir, corsOrigin);
+        io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier verifier = resolveTokenVerifier();
+        Running running = start(port, new FileRecordStore(dataDir), "file", () -> true,
+                webDir, corsOrigin, verifier);
         System.out.println("HyperFlow server listening on http://127.0.0.1:" + running.port()
                 + " (dataDir=" + dataDir.toAbsolutePath() + ")"
                 + (webDir != null ? ", demo page at /demo/" : "")
-                + (corsOrigin != null ? ", CORS=" + corsOrigin : ""));
+                + (corsOrigin != null ? ", CORS=" + corsOrigin : "")
+                + (verifier != null ? ", auth=token" : ""));
         Runtime.getRuntime().addShutdownHook(new Thread(running::close));
         Thread.currentThread().join();
+    }
+
+    /**
+     * 安全基线：环境变量 HYPERFLOW_API_TOKEN 非空时启用静态令牌认证（Authorization: Bearer &lt;token&gt;），
+     * 可用 HYPERFLOW_API_USER / HYPERFLOW_API_TENANT 指定固定身份（默认 api-user / default）。
+     */
+    private static io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier resolveTokenVerifier() {
+        String token = System.getenv("HYPERFLOW_API_TOKEN");
+        if (token == null || token.isBlank()) {
+            return null;
+        }
+        return new io.github.xiaoyi0424.hyperflow.adapters.auth.StaticTokenVerifier(
+                token, System.getenv("HYPERFLOW_API_USER"), System.getenv("HYPERFLOW_API_TENANT"), null);
     }
 
     /** 测试页目录：取 args[2]，否则取系统属性 hyperflow.webDir，否则若工作目录存在 web-demo/index.html 则自动使用。 */

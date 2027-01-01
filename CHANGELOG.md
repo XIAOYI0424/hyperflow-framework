@@ -316,3 +316,11 @@
 - `CrudEngine` 写入前执行规则校验，并接入 `CachePort`：模型 `cacheTtlSec > 0` 时按 ID 读缓存、创建/删除失效缓存、缓存异常降级直连存储。
 - 新增 `ModelConfigLoader`：JSON 声明式模型配置（字段/规则/缓存 TTL）解析与校验；`HyperFlowApplication` 支持 `withModelConfig(Path)` / `withModelConfigJson(String)` / `withCache(CachePort)`。
 - 新增 `FieldRuleTest`(3)、`CrudEngineRulesCacheTest`(3)、`StageYModelConfigTest`(3)；默认 213 项 / Profile 234 项测试全绿。
+
+## 补齐阶段 Z（2027-01-01 · 部署闭环、安全基线与快速开始）
+
+- 修正 K8s/Helm 探针路径为 `/health/ready`、`/health/live`；新增多阶段 `Dockerfile`、`.dockerignore` 与 `scripts/build-runnable-jar.sh`（零依赖单 jar）。
+- 新增 `ProdConfigLoader`、`SimpleJdbcDataSource` 与 `ProdHyperFlowServer.main`：生产配置 JSON 化启动（shards/redis/nacos/event/shenYu），保留 fail-closed 探针。
+- 新增 `StaticTokenVerifier`；`HyperFlowServer` 支持 `HYPERFLOW_API_TOKEN` 环境变量启用令牌认证（及 `start` 可选 TokenVerifier 重载）。
+- 新增 `docs/GETTING_STARTED.md`、可运行示例 `examples/quickstart/` 与 `deploy/production-config.example.json`。
+- 新增 `StaticTokenVerifierTest`(1)、`ProdConfigLoaderTest`(2)；默认 214 项 / Profile 237 项测试全绿。

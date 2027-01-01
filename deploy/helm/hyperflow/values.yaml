@@ -12,6 +12,6 @@ resources:
     cpu: 1000m
     memory: 1Gi
 probes:
-  readinessPath: /openapi.json
-  livenessPath: /openapi.json
+  readinessPath: /health/ready
+  livenessPath: /health/live
 terminationGracePeriodSeconds: 30

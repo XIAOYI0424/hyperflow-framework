@@ -116,4 +116,5 @@ java web-demo/load/MassSubmitSimulator.java --base http://<测试服务器IP>:80
 ## 五、安全提示
 
 - 本目录与 CORS `*` 仅用于**测试环境**；测试结束后关闭或移除暴露端口。
+- 服务端开启认证（环境变量 `HYPERFLOW_API_TOKEN` 或 `.withTokenVerifier(...)`）时，在页面「连接设置」填入令牌，页面请求会自动携带 `Authorization: Bearer <token>`。
 - 生产环境请按 `docs/` 下的部署与合规说明启用认证（`CrudHttpAdapter.withTokenVerifier`）并限制 Origin。
