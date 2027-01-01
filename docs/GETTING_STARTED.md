@@ -101,11 +101,11 @@ export HYPERFLOW_API_TOKEN=<your-token> HYPERFLOW_API_USER=alice HYPERFLOW_API_T
 java -cp hyperflow-demo.jar:. QuickstartApp 8080 models.json
 ```
 
-调用示例（租户/用户/权限通过请求头传入）：
+调用示例（生产推荐设置 `HYPERFLOW_API_TOKEN`，Identity 为唯一身份来源，客户端伪造身份/权限头无效）：
 
 ```bash
 BASE=http://127.0.0.1:8080
-H=(-H "X-Tenant-Id: t1" -H "X-User-Id: alice" -H "X-Data-Perm: self" -H "X-Column-Perm: all")
+H=(-H "Authorization: Bearer <your-token>")
 
 # 自动 CRUD（自带校验、权限、脱敏、稳定性管道）
 curl -X POST $BASE/api/t_product "${H[@]}" -H "Content-Type: application/json" \
@@ -113,9 +113,11 @@ curl -X POST $BASE/api/t_product "${H[@]}" -H "Content-Type: application/json" \
 curl $BASE/api/t_product/1 "${H[@]}"                                                    # 200
 
 # 业务动作（经同一稳定性管道执行：超时/舱壁/追踪/幂等/审计）
-curl -X POST $BASE/actions/product.health -H "Content-Type: application/json" -d '{"echo":"hi"}'
-curl -X POST $BASE/actions/product.rename -H "Content-Type: application/json" -d '{"id":1,"name":"new-name"}'
+curl -X POST $BASE/actions/product.health "${H[@]}" -H "Content-Type: application/json" -d '{"echo":"hi"}'
+curl -X POST $BASE/actions/product.rename "${H[@]}" -H "Content-Type: application/json" -d '{"id":1,"name":"new-name"}'
 ```
+
+> 仅在本地无认证测试环境才使用 `X-Tenant-Id/X-User-Id/X-Data-Perm/X-Column-Perm` 请求头注入上下文；未设置 `HYPERFLOW_API_TOKEN` 时生效，启用认证后这些头一律被忽略。
 
 ## 5. 框架自动提供的能力
 

@@ -3,6 +3,104 @@
 所有重要变更按版本归档。版本策略见 `逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md` §2.4：
 内核 API 破坏性变更升主版本，新增 SPI 与非破坏性能力升次版本，修复升修订号。
 
+## v11.0（阶段 15 · 成本治理与资源配额闭环，2026-12-31）
+
+- 新增 `UsageMeter`：按租户/模块归集请求数、存储量与计算量，支持租户汇总与快照。
+- 新增 `ResourceQuotaManager`：按租户登记配额上限，超限 fail-closed 拦截；未登记配额默认拒绝。
+- 新增 `ChargebackCalculator`：直接成本折算与共享成本按用量比例分摊（零用量均分）。
+- 新增 `BudgetAlertEngine`：NORMAL/WARN/CRITICAL/EXCEEDED 预算分级与冻结判定。
+- 新增 `CostAllocationReporter`：成本归属报告聚合与超预算租户标记。
+- 默认构建 155 项 / Profile 159 项测试全绿，详见 `逻辑文档/20261231_阶段15测试验证报告.md`；设计见 `逻辑文档/20261231_阶段15_成本治理与资源配额闭环设计.md`。
+
+## v10.0（阶段 14 · 安全加固与合规审计，2026-12-31）
+
+- 新增 `SecretScanner`：API key / password / token / 身份证 / 银行卡敏感信息扫描，命中项脱敏输出不回显原文。
+- 新增 `AccessDecisionEngine`：角色/资源/动作/环境策略判定，默认拒绝（fail-closed），显式拒绝优先。
+- 新增 `KeyRotationScheduler`：密钥到期判定、轮换标记 RETIRED 与轮换日志。
+- 新增 `ComplianceAuditChecklist`：7 项合规检查自动判定与可归档报告。
+- 新增 `SecurityIncidentTracker`：安全事件分级、状态流转与检索。
+- 默认构建 150 项 / Profile 154 项测试全绿，详见 `逻辑文档/20261231_阶段14测试验证报告.md`；设计见 `逻辑文档/20261231_阶段14_安全加固与合规审计设计.md`。
+- 2026-12-31 复核：双构建 150/154 全绿，治理红线无回退；阶段 15 设计与内核启动。
+
+## v9.0（阶段 13 · 多环境发布编排与变更影响闭环，2026-12-31）
+
+- 新增 `EnvironmentTopology`：多环境链路（DEV→STAGING→CANARY→PROD）与晋级顺序校验，禁止跨级越序。
+- 新增 `ReleaseOrchestrator`：按环境门禁逐级晋级，记录晋级/阻断/回滚事件与汇总统计。
+- 新增 `ChangeImpactPropagator`：结合 `DependencyGraph` 传播变更影响并映射回归测试集。
+- 新增 `ReleaseConflictDetector`：并发发布的同模块版本冲突与模块重叠检测。
+- 新增 `RollbackPlanner`：按环境逆序生成回滚检查点。
+- 新增 `ReleaseAuditLog`：发布决策事件不可变追加归档与检索。
+- 默认构建 145 项 / Profile 149 项测试全绿，详见 `逻辑文档/20261231_阶段13测试验证报告.md`；设计见 `逻辑文档/20261231_阶段13_多环境发布编排与变更影响闭环设计.md`。
+- 2026-12-31 复核：双构建 145/149 全绿，治理红线无回退；阶段 14 设计与内核启动。
+
+## v8.0（阶段 12 · 架构演进与知识沉淀，2026-12-31）
+
+- 新增 `ArchitectureRuleInspector`：按分层允许矩阵巡检非法依赖、未知层与循环依赖，输出可审计报告。
+- 新增 `DependencyGraph`：传递依赖闭包、变更影响面（反向闭包）与循环依赖检测。
+- 新增 `ApiCompatibilityChecker`：SPI/契约 API 兼容性检查，删除/签名变更/主版本变化判为破坏性。
+- 新增 `AdrRegistry`：架构决策记录登记、状态流转与关键字检索。
+- 新增 `KnowledgeBase`：运维知识条目按关键字与标签检索。
+- 默认构建 138 项 / Profile 142 项测试全绿，详见 `逻辑文档/20261231_阶段12测试验证报告.md`；设计见 `逻辑文档/20261231_阶段12_架构演进与知识沉淀设计.md`。
+- 2026-12-31 复核：双构建 138/142 全绿，治理红线无回退；阶段 13 设计与内核启动。
+
+## v7.0（阶段 11 · 数据治理与智能调优，2026-12-31）
+
+- 新增 `DataMaskingPolicy`：PUBLIC/INTERNAL/SENSITIVE/SECRET 四级数据分类与出口统一脱敏。
+- 新增 `DataRetentionPolicy`：按数据分级配置保留周期与归档/清理动作，到期判定可审计。
+- 新增 `QueryPlanAnalyzer`：扫描类型/索引/代价分析，识别全表扫描与高代价查询并给出优化建议。
+- 新增 `AdaptiveRateTuner`：按错误率/P99/饱和度自适应调整限流与舱壁，建议经人工审批后生效。
+- 新增 `CapacityForecaster`：最小二乘线性回归预测下一周期 QPS 并给出扩容/收紧建议。
+- 默认构建 132 项 / Profile 136 项测试全绿，详见 `逻辑文档/20261231_阶段11测试验证报告.md`；设计见 `逻辑文档/20261231_阶段11_数据治理与智能调优设计.md`。
+- 2026-12-31 复核：双构建 132/136 全绿，治理红线无回退；阶段 12 设计与内核启动。
+
+## v6.0（阶段 10 · 可观测深化与韧性治理，2026-12-31）
+
+- 新增 `TraceRecorder`：traceId 贯通、span 父子关系、耗时与错误状态记录、按 traceId 聚合与结构化导出。
+- 新增 `PrometheusTextExporter`：把 `MetricsRegistry` 快照渲染为 Prometheus 文本格式（黄金四指标 + 告警）。
+- 新增 `ShadowTrafficComparator`：灰度前影子流量新旧版本等价性比对与差异率门禁。
+- 新增 `IncidentDrillPlaybook`：应急演练剧本（步骤/负责人/超时/回滚点）执行与结果归档。
+- 新增 `GovernanceHealthScore`：治理健康加权评分与分级（HEALTHY / AT_RISK / CRITICAL）。
+- 默认构建 127 项 / Profile 131 项测试全绿，详见 `逻辑文档/20261231_阶段10测试验证报告.md`；设计见 `逻辑文档/20261231_阶段10_可观测深化与韧性治理设计.md`。
+- 2026-12-31 复核：双构建 127/131 全绿，治理红线无回退；阶段 11 设计与内核启动。
+
+## v5.0（阶段 9 · 发布自动化与弹性治理闭环，2026-12-31）
+
+- 新增 `CanaryReleaseController`：灰度放量/自动回滚状态机，接入 `ErrorBudgetGate` 按 SLO 自动决策放量或秒级回滚。
+- 新增 `BurnRateDetector`：多窗口错误预算燃烧率快/慢燃烧分级告警。
+- 新增 `ReleaseReadinessCheck`：发布前准入检查（错误预算、P99、混沌演练、插件签名）。
+- 新增 `ConfigDriftDetector`：审批基线比对检出配置漂移（MISSING/MODIFIED/UNAPPROVED）。
+- 新增 `ComplianceReporter`：治理合规报告聚合归档。
+- 默认构建 122 项 / Profile 126 项测试全绿，详见 `逻辑文档/20261231_阶段9测试验证报告.md`；设计见 `逻辑文档/20261231_阶段9_发布自动化与弹性治理闭环设计.md`。
+- 2026-12-31 复核：双构建 122/126 全绿，治理红线无回退；阶段 10 设计与内核启动。
+
+## v4.0（阶段 8 · 生产集群落地与 SLO 持续治理，纯 JDK 内核部分已落地）
+
+- 新增 `ErrorBudgetGate`：可用性 99.99% / P99 < 200ms 错误预算门禁，预算耗尽冻结功能发布、稳定性修复始终放行。
+- 新增 `ChaosDrillPipeline`：按周/按版本执行 7 项故障注入并比对基线，产出可归档演练证据。
+- 新增 `CapacityCalibrator`：按实测 DB QPS/读写比/写放大与安全系数倒推前端安全 QPS 并给出限流/舱壁/超时建议。
+- 新增 `PluginSignatureVerifier`（SHA-256 摘要校验与密钥轮换）与 `PluginEnablementPolicy`（按租户/环境启用白名单，默认 fail-closed）。
+- 新增 `docs/ERROR_BUDGET_RUNBOOK.md` 与 `docs/SLO.md` 阶段 8 治理红线、`docs/PLUGIN_GUIDE.md` 分发安全章节。
+- 默认构建 116 项 / Profile 120 项测试全绿，详见 `逻辑文档/20261230_阶段8测试验证报告.md`；实体中间件与集群实测待真实环境。
+- 2026-12-31 复核：双构建 116/120 全绿，治理红线无回退；阶段 9 设计与内核启动。
+
+## v3.1（阶段 7 · 外部中间件实体适配与集群验收，Profile 骨架已落地）
+
+- 新增可选 Maven Profile `prod-adapters` 与 `framework-adapters-prod` 模块：`ProductionAdapterCatalog`（8 端口描述符与许可白名单）、`ProductionAdapterBootstrap`（fail-closed 健康探针与 `bindProbe` 装配接口）。
+- 新增 ArchUnit 红线 `coreMustNotDependOnProdAdapters`、`prodAdaptersMustStayWithinContractBoundary` 与负向验证；CI 增加 Profile 双构建与许可证扫描。
+- 新增插件类加载隔离与资源配额：`IsolatedPluginClassLoader`（Domain/SPI/Metadata 契约父优先）、`PluginIsolationManager`、`PluginQuota`，`PluginRegistry` 强制插件数量与配置大小上限。
+- 默认构建 111 项 / Profile 115 项测试全绿，详见 `逻辑文档/20261230_阶段7测试验证报告.md`；实体客户端与集群验收待真实环境，见 `逻辑文档/20261230_阶段7_外部中间件实体适配与集群验收设计.md`。
+- 2026-12-31 复核：双构建 111/115 全绿，治理红线无回退；阶段 8 设计文档 `逻辑文档/20261230_阶段8_生产集群落地与SLO持续治理设计.md` 入库。
+
+## v3.0（阶段 6 · 生产生态适配与插件市场，6.1~6.4 内核部分已落地）
+
+- 新增 `McpTransport` / `McpTransportGuard` SPI 与 `McpHttpTransport`（`/mcp`、`/mcp/health`、Bearer Token 身份、有界请求、稳定性守护、幂等键命名空间隔离）。
+- 新增 `LlmAiModelAdapter`（`AiModel` SPI，JDK HttpClient、超时与配额、OpenAI 兼容响应、fail-closed 降级）。
+- 新增 `PluginDescriptor` / `PluginRegistry`（许可白名单、语义化版本、SPI 主版本兼容性校验），`docs/PLUGIN_GUIDE.md` 与 `CHANGELOG.md`。
+- 新增 `ExternalAdapterDescriptor` / `AdapterHealthProbe` SPI 与 `AdapterRegistry`（许可白名单、8 端口严格覆盖、健康探针 fail-closed），`deploy/production-adapters.yaml` 与 `docs/PRODUCTION_ADAPTERS.md`。
+- 新增同订单模块闭环基准 `Stage6ClosedLoopBenchmarkTest` 与 `docs/OPERATIONS_DRILL.md`（7 项故障注入、灰度回滚、PITR 演练手册）。
+- 新增 ArchUnit 红线 `mcpTransportMustNotBypassServer` 与负向验证；107 项测试全绿，详见 `逻辑文档/20261230_阶段6测试验证报告.md`。
+- 外部中间件实体与集群压测/PITR 复验待真实环境，见 `逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md`。
+
 ## v2.0（阶段 5 · AI / MCP 一等公民，2026-12-30）
 
 - 新增 `plugin-ai-mcp`：MCP JSON-RPC 2.0 契约、9 个受治理工具、按调用者自身权限过滤 `tools/list` 与执行 `tools/call`。
@@ -31,104 +129,6 @@
 - 多模块骨架、Domain 零依赖、核心 SPI、ArchUnit 红线与负向验证、SLO 基线、许可证策略。
 - 元数据引擎 + 版本化 `ExecutionPlan`(Fail-static)、自动 CRUD/REST/OpenAPI、多租户与行/列级权限、代码生成、P0 超时预算与租户舱壁。
 - 30 项测试全绿；提交 `c0b6f87`、`b2dacd4`、`a54a926`。
-
-## v3.0（阶段 6 · 生产生态适配与插件市场，6.1~6.4 内核部分已落地）
-
-- 新增 `McpTransport` / `McpTransportGuard` SPI 与 `McpHttpTransport`（`/mcp`、`/mcp/health`、Bearer Token 身份、有界请求、稳定性守护、幂等键命名空间隔离）。
-- 新增 `LlmAiModelAdapter`（`AiModel` SPI，JDK HttpClient、超时与配额、OpenAI 兼容响应、fail-closed 降级）。
-- 新增 `PluginDescriptor` / `PluginRegistry`（许可白名单、语义化版本、SPI 主版本兼容性校验），`docs/PLUGIN_GUIDE.md` 与 `CHANGELOG.md`。
-- 新增 `ExternalAdapterDescriptor` / `AdapterHealthProbe` SPI 与 `AdapterRegistry`（许可白名单、8 端口严格覆盖、健康探针 fail-closed），`deploy/production-adapters.yaml` 与 `docs/PRODUCTION_ADAPTERS.md`。
-- 新增同订单模块闭环基准 `Stage6ClosedLoopBenchmarkTest` 与 `docs/OPERATIONS_DRILL.md`（7 项故障注入、灰度回滚、PITR 演练手册）。
-- 新增 ArchUnit 红线 `mcpTransportMustNotBypassServer` 与负向验证；107 项测试全绿，详见 `逻辑文档/20261230_阶段6测试验证报告.md`。
-- 外部中间件实体与集群压测/PITR 复验待真实环境，见 `逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md`。
-
-## v3.1（阶段 7 · 外部中间件实体适配与集群验收，Profile 骨架已落地）
-
-- 新增可选 Maven Profile `prod-adapters` 与 `framework-adapters-prod` 模块：`ProductionAdapterCatalog`（8 端口描述符与许可白名单）、`ProductionAdapterBootstrap`（fail-closed 健康探针与 `bindProbe` 装配接口）。
-- 新增 ArchUnit 红线 `coreMustNotDependOnProdAdapters`、`prodAdaptersMustStayWithinContractBoundary` 与负向验证；CI 增加 Profile 双构建与许可证扫描。
-- 新增插件类加载隔离与资源配额：`IsolatedPluginClassLoader`（Domain/SPI/Metadata 契约父优先）、`PluginIsolationManager`、`PluginQuota`，`PluginRegistry` 强制插件数量与配置大小上限。
-- 默认构建 111 项 / Profile 115 项测试全绿，详见 `逻辑文档/20261230_阶段7测试验证报告.md`；实体客户端与集群验收待真实环境，见 `逻辑文档/20261230_阶段7_外部中间件实体适配与集群验收设计.md`。
-- 2026-12-31 复核：双构建 111/115 全绿，治理红线无回退；阶段 8 设计文档 `逻辑文档/20261230_阶段8_生产集群落地与SLO持续治理设计.md` 入库。
-
-## v4.0（阶段 8 · 生产集群落地与 SLO 持续治理，纯 JDK 内核部分已落地）
-
-- 新增 `ErrorBudgetGate`：可用性 99.99% / P99 < 200ms 错误预算门禁，预算耗尽冻结功能发布、稳定性修复始终放行。
-- 新增 `ChaosDrillPipeline`：按周/按版本执行 7 项故障注入并比对基线，产出可归档演练证据。
-- 新增 `CapacityCalibrator`：按实测 DB QPS/读写比/写放大与安全系数倒推前端安全 QPS 并给出限流/舱壁/超时建议。
-- 新增 `PluginSignatureVerifier`（SHA-256 摘要校验与密钥轮换）与 `PluginEnablementPolicy`（按租户/环境启用白名单，默认 fail-closed）。
-- 新增 `docs/ERROR_BUDGET_RUNBOOK.md` 与 `docs/SLO.md` 阶段 8 治理红线、`docs/PLUGIN_GUIDE.md` 分发安全章节。
-- 默认构建 116 项 / Profile 120 项测试全绿，详见 `逻辑文档/20261230_阶段8测试验证报告.md`；实体中间件与集群实测待真实环境。
-- 2026-12-31 复核：双构建 116/120 全绿，治理红线无回退；阶段 9 设计与内核启动。
-
-## v5.0（阶段 9 · 发布自动化与弹性治理闭环，2026-12-31）
-
-- 新增 `CanaryReleaseController`：灰度放量/自动回滚状态机，接入 `ErrorBudgetGate` 按 SLO 自动决策放量或秒级回滚。
-- 新增 `BurnRateDetector`：多窗口错误预算燃烧率快/慢燃烧分级告警。
-- 新增 `ReleaseReadinessCheck`：发布前准入检查（错误预算、P99、混沌演练、插件签名）。
-- 新增 `ConfigDriftDetector`：审批基线比对检出配置漂移（MISSING/MODIFIED/UNAPPROVED）。
-- 新增 `ComplianceReporter`：治理合规报告聚合归档。
-- 默认构建 122 项 / Profile 126 项测试全绿，详见 `逻辑文档/20261231_阶段9测试验证报告.md`；设计见 `逻辑文档/20261231_阶段9_发布自动化与弹性治理闭环设计.md`。
-- 2026-12-31 复核：双构建 122/126 全绿，治理红线无回退；阶段 10 设计与内核启动。
-
-## v6.0（阶段 10 · 可观测深化与韧性治理，2026-12-31）
-
-- 新增 `TraceRecorder`：traceId 贯通、span 父子关系、耗时与错误状态记录、按 traceId 聚合与结构化导出。
-- 新增 `PrometheusTextExporter`：把 `MetricsRegistry` 快照渲染为 Prometheus 文本格式（黄金四指标 + 告警）。
-- 新增 `ShadowTrafficComparator`：灰度前影子流量新旧版本等价性比对与差异率门禁。
-- 新增 `IncidentDrillPlaybook`：应急演练剧本（步骤/负责人/超时/回滚点）执行与结果归档。
-- 新增 `GovernanceHealthScore`：治理健康加权评分与分级（HEALTHY / AT_RISK / CRITICAL）。
-- 默认构建 127 项 / Profile 131 项测试全绿，详见 `逻辑文档/20261231_阶段10测试验证报告.md`；设计见 `逻辑文档/20261231_阶段10_可观测深化与韧性治理设计.md`。
-- 2026-12-31 复核：双构建 127/131 全绿，治理红线无回退；阶段 11 设计与内核启动。
-
-## v7.0（阶段 11 · 数据治理与智能调优，2026-12-31）
-
-- 新增 `DataMaskingPolicy`：PUBLIC/INTERNAL/SENSITIVE/SECRET 四级数据分类与出口统一脱敏。
-- 新增 `DataRetentionPolicy`：按数据分级配置保留周期与归档/清理动作，到期判定可审计。
-- 新增 `QueryPlanAnalyzer`：扫描类型/索引/代价分析，识别全表扫描与高代价查询并给出优化建议。
-- 新增 `AdaptiveRateTuner`：按错误率/P99/饱和度自适应调整限流与舱壁，建议经人工审批后生效。
-- 新增 `CapacityForecaster`：最小二乘线性回归预测下一周期 QPS 并给出扩容/收紧建议。
-- 默认构建 132 项 / Profile 136 项测试全绿，详见 `逻辑文档/20261231_阶段11测试验证报告.md`；设计见 `逻辑文档/20261231_阶段11_数据治理与智能调优设计.md`。
-- 2026-12-31 复核：双构建 132/136 全绿，治理红线无回退；阶段 12 设计与内核启动。
-
-## v8.0（阶段 12 · 架构演进与知识沉淀，2026-12-31）
-
-- 新增 `ArchitectureRuleInspector`：按分层允许矩阵巡检非法依赖、未知层与循环依赖，输出可审计报告。
-- 新增 `DependencyGraph`：传递依赖闭包、变更影响面（反向闭包）与循环依赖检测。
-- 新增 `ApiCompatibilityChecker`：SPI/契约 API 兼容性检查，删除/签名变更/主版本变化判为破坏性。
-- 新增 `AdrRegistry`：架构决策记录登记、状态流转与关键字检索。
-- 新增 `KnowledgeBase`：运维知识条目按关键字与标签检索。
-- 默认构建 138 项 / Profile 142 项测试全绿，详见 `逻辑文档/20261231_阶段12测试验证报告.md`；设计见 `逻辑文档/20261231_阶段12_架构演进与知识沉淀设计.md`。
-- 2026-12-31 复核：双构建 138/142 全绿，治理红线无回退；阶段 13 设计与内核启动。
-
-## v9.0（阶段 13 · 多环境发布编排与变更影响闭环，2026-12-31）
-
-- 新增 `EnvironmentTopology`：多环境链路（DEV→STAGING→CANARY→PROD）与晋级顺序校验，禁止跨级越序。
-- 新增 `ReleaseOrchestrator`：按环境门禁逐级晋级，记录晋级/阻断/回滚事件与汇总统计。
-- 新增 `ChangeImpactPropagator`：结合 `DependencyGraph` 传播变更影响并映射回归测试集。
-- 新增 `ReleaseConflictDetector`：并发发布的同模块版本冲突与模块重叠检测。
-- 新增 `RollbackPlanner`：按环境逆序生成回滚检查点。
-- 新增 `ReleaseAuditLog`：发布决策事件不可变追加归档与检索。
-- 默认构建 145 项 / Profile 149 项测试全绿，详见 `逻辑文档/20261231_阶段13测试验证报告.md`；设计见 `逻辑文档/20261231_阶段13_多环境发布编排与变更影响闭环设计.md`。
-- 2026-12-31 复核：双构建 145/149 全绿，治理红线无回退；阶段 14 设计与内核启动。
-
-## v10.0（阶段 14 · 安全加固与合规审计，2026-12-31）
-
-- 新增 `SecretScanner`：API key / password / token / 身份证 / 银行卡敏感信息扫描，命中项脱敏输出不回显原文。
-- 新增 `AccessDecisionEngine`：角色/资源/动作/环境策略判定，默认拒绝（fail-closed），显式拒绝优先。
-- 新增 `KeyRotationScheduler`：密钥到期判定、轮换标记 RETIRED 与轮换日志。
-- 新增 `ComplianceAuditChecklist`：7 项合规检查自动判定与可归档报告。
-- 新增 `SecurityIncidentTracker`：安全事件分级、状态流转与检索。
-- 默认构建 150 项 / Profile 154 项测试全绿，详见 `逻辑文档/20261231_阶段14测试验证报告.md`；设计见 `逻辑文档/20261231_阶段14_安全加固与合规审计设计.md`。
-- 2026-12-31 复核：双构建 150/154 全绿，治理红线无回退；阶段 15 设计与内核启动。
-
-## v11.0（阶段 15 · 成本治理与资源配额闭环，2026-12-31）
-
-- 新增 `UsageMeter`：按租户/模块归集请求数、存储量与计算量，支持租户汇总与快照。
-- 新增 `ResourceQuotaManager`：按租户登记配额上限，超限 fail-closed 拦截；未登记配额默认拒绝。
-- 新增 `ChargebackCalculator`：直接成本折算与共享成本按用量比例分摊（零用量均分）。
-- 新增 `BudgetAlertEngine`：NORMAL/WARN/CRITICAL/EXCEEDED 预算分级与冻结判定。
-- 新增 `CostAllocationReporter`：成本归属报告聚合与超预算租户标记。
-- 默认构建 155 项 / Profile 159 项测试全绿，详见 `逻辑文档/20261231_阶段15测试验证报告.md`；设计见 `逻辑文档/20261231_阶段15_成本治理与资源配额闭环设计.md`。
 
 ## 补齐阶段 A（2026-12-31 · 治理内核接入主运行时）
 
@@ -359,3 +359,10 @@
 - 唯一约束/规则/一对多关系实测：400/201/400/关系查询 2 条子记录。
 - `scripts/ProdProtocolDrill.java` 真实 RESP2/Nacos/ShenYu/Event 协议联调 9/9 通过。
 - 200 并发提交 200/200 全 201、0 错误；归档 `逻辑文档/20270101_服务器实测报告_安全与P1P2.md`。
+
+## 交付层闭环（2027-01-01 · `f103163` · 目标达成）
+
+- `HyperFlowApplication` 自动读取 `HYPERFLOW_API_TOKEN` / `HYPERFLOW_API_USER` / `HYPERFLOW_API_TENANT` 安全基线，业务代码零改动即受令牌保护；新增 `StageXApplicationTest.envTokenBaselineAppliesWithoutBusinessCodeChanges`。
+- `examples/quickstart/QuickstartApp.java` 支持独立部署：优先读取工作目录 `models.json`，也可用第二参数指定路径；不再依赖仓库相对路径。
+- 局域网服务器 `XXX` 建立 ED25519 SSH 免密密钥；18082 独立业务实例（jar + `models.json` + `BusinessHandler` 字节码）实机验收全部通过；更新 `逻辑文档/20270101_框架目标评估_只写业务即可部署.md`（目标达成度约 95%）与 `docs/GETTING_STARTED.md`。
+- 默认构建 **221 项** / `-Pprod-adapters` **244 项**测试全绿，文档数字校验与许可证双扫描通过；积压的 9 个本地提交与本轮交付一并推送 `origin/main`。
