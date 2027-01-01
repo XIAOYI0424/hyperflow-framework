@@ -119,6 +119,13 @@ public final class HyperFlowServer {
     /** 启动服务（注入存储）：支持生产模式注入分片/JDBC 等存储实现，storeLabel 用于运维标记。 */
     public static Running start(int port, io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort store,
                                 String storeLabel) throws IOException {
+        return start(port, store, storeLabel, () -> true);
+    }
+
+    /** 启动服务（注入存储 + 就绪探针）：生产模式可联动下游端口健康快照控制 /health/ready。 */
+    public static Running start(int port, io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort store,
+                                String storeLabel, java.util.function.BooleanSupplier readyProbe)
+            throws IOException {
         ExecutionPlan plan = new ModelCompiler().compile(orderModel());
         DataMaskingPolicy masker = new DataMaskingPolicy(
                 Map.of("internal_note", DataMaskingPolicy.DataLevel.SECRET));
@@ -174,7 +181,8 @@ public final class HyperFlowServer {
         CrudHttpAdapter adapter = new CrudHttpAdapter(new InMemoryExecutionPlanStore(), engine, stages)
                 .withMetrics(metrics)
                 .withTracer(tracer)
-                .withGracefulShutdown(shutdown);
+                .withGracefulShutdown(shutdown)
+                .withReadyProbe(readyProbe);
         adapter.withEndpoint("/compliance", exchange -> {
             Map<String, Object> snapshot = metrics.snapshot();
             long traffic = ((Number) snapshot.getOrDefault("traffic", 0L)).longValue();

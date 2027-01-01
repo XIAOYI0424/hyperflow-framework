@@ -288,3 +288,10 @@
 - 加固 `FileRecordStore.saveTable`：唯一临时文件名 + 有限重试，消除 Windows 并发持久化 `AccessDeniedException` 竞态。
 - 新增 `StageUGracefulShutdownHttpTest`(2)：探针、drain 拒绝、在途排空端到端验证。
 - 默认构建 196 项 / Profile 217 项测试全绿。
+
+## 补齐阶段 V（2027-01-01 · 生产就绪探针联动与 CI 依赖升级）
+
+- `CrudHttpAdapter.withReadyProbe` + `HyperFlowServer.start(..., readyProbe)`：`/health/ready` 联动外部健康快照（DRAINING / UNHEALTHY）。
+- `ProdHyperFlowServer` 注入 `bootstrap::allHealthy` 就绪探针，暴露 `drain()`/`shutdown()` 门面。
+- CI `actions/setup-java@v4` → `@v5` 消除弃用告警。
+- `StageUGracefulShutdownHttpTest` 追加就绪探针联动用例；默认构建 197 项 / Profile 218 项测试全绿。

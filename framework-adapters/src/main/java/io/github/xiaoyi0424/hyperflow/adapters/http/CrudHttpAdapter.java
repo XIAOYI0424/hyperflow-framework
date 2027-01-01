@@ -47,6 +47,7 @@ public final class CrudHttpAdapter {
     private UsageMeter usageMeter;
     private io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier tokenVerifier;
     private io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown shutdown;
+    private java.util.function.BooleanSupplier readyProbe;
     private final Map<String, HttpHandler> extraEndpoints = new java.util.LinkedHashMap<>();
 
     public CrudHttpAdapter(ExecutionPlanStore planStore, CrudEngine crudEngine,
@@ -100,6 +101,12 @@ public final class CrudHttpAdapter {
         return this;
     }
 
+    /** 挂载外部就绪探针（如下游端口健康快照）：返回 false 时 /health/ready 转 503。 */
+    public CrudHttpAdapter withReadyProbe(java.util.function.BooleanSupplier readyProbe) {
+        this.readyProbe = readyProbe;
+        return this;
+    }
+
     /** 停止接收新请求并等待在途请求排空；未配置优雅停机时返回 true。 */
     public boolean drain(long timeoutMs) {
         return shutdown == null || shutdown.drain(timeoutMs);
@@ -112,9 +119,12 @@ public final class CrudHttpAdapter {
         server.createContext("/metrics", this::handleMetrics);
         server.createContext("/health/live", exchange -> respond(exchange, 200, "{\"status\":\"UP\"}"));
         server.createContext("/health/ready", exchange -> {
-            boolean ready = shutdown == null || shutdown.accepting();
+            boolean accepting = shutdown == null || shutdown.accepting();
+            boolean externalReady = readyProbe == null || readyProbe.getAsBoolean();
+            boolean ready = accepting && externalReady;
             respond(exchange, ready ? 200 : 503,
-                    ready ? "{\"status\":\"READY\"}" : "{\"status\":\"DRAINING\"}");
+                    ready ? "{\"status\":\"READY\"}"
+                            : "{\"status\":\"" + (accepting ? "UNHEALTHY" : "DRAINING") + "\"}");
         });
         for (Map.Entry<String, HttpHandler> entry : extraEndpoints.entrySet()) {
             server.createContext(entry.getKey(), entry.getValue());

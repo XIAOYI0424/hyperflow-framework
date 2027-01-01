@@ -54,6 +54,16 @@ public final class ProdHyperFlowServer {
             return bootstrap.allHealthy();
         }
 
+        /** 暴露优雅停机门控，供宿主在探针摘流后主动排空。 */
+        public io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown shutdown() {
+            return http.shutdown();
+        }
+
+        /** 停止接收新请求并等待在途请求排空（超时返回 false）。 */
+        public boolean drain(long timeoutMs) {
+            return http.drain(timeoutMs);
+        }
+
         @Override
         public void close() {
             http.close();
@@ -134,8 +144,9 @@ public final class ProdHyperFlowServer {
             throw new IllegalStateException("Fail-closed startup: unhealthy prod ports: " + unhealthy);
         }
 
-        // 7. 启动 HTTP 服务（治理链 + 分片存储）并注册 ShenYu 路由
-        HyperFlowServer.Running http = HyperFlowServer.start(port, recordStore, "prod-sharding");
+        // 7. 启动 HTTP 服务（治理链 + 分片存储 + 下游端口就绪探针联动）并注册 ShenYu 路由
+        HyperFlowServer.Running http = HyperFlowServer.start(
+                port, recordStore, "prod-sharding", bootstrap::allHealthy);
         registrar.registerRoute("/api/t_order", config.shenYuUpstream(), config.shenYuGrayWeight());
 
         return new Running(http, bootstrap, cache, policy, publisher, registrar);

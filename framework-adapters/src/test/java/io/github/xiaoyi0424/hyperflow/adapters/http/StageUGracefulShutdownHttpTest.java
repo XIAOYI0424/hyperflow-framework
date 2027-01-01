@@ -77,6 +77,26 @@ class StageUGracefulShutdownHttpTest {
     }
 
     @Test
+    void readyProbeReflectsDownstreamHealth() throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean healthy = new java.util.concurrent.atomic.AtomicBoolean(true);
+        try (HyperFlowServer.Running running = HyperFlowServer.start(
+                0, new InMemoryRecordStore(), "probe-test", healthy::get)) {
+            String base = "http://127.0.0.1:" + running.port();
+            assertEquals(200, get(base, "/health/live").statusCode());
+            assertEquals(200, get(base, "/health/ready").statusCode());
+
+            healthy.set(false);
+            HttpResponse<String> unhealthy = get(base, "/health/ready");
+            assertEquals(503, unhealthy.statusCode());
+            assertTrue(unhealthy.body().contains("UNHEALTHY"));
+            assertEquals(200, get(base, "/health/live").statusCode(), "存活探针不受下游健康影响");
+
+            healthy.set(true);
+            assertEquals(200, get(base, "/health/ready").statusCode());
+        }
+    }
+
+    @Test
     void drainWaitsForInFlightRequestToComplete() throws Exception {
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
