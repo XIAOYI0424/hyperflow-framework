@@ -324,22 +324,32 @@ public final class CrudHttpAdapter {
         String tableName = parts[2];
         ExecutionPlan plan = findPlanByTable(tableName)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown model table: " + tableName));
-        BizContext ctx = contextOf(exchange);
         String method = exchange.getRequestMethod();
 
-        // JWT 令牌校验（可选）：配置后无有效 Bearer token 即 401
+        // 身份来源铁律：启用认证时以令牌解析出的 Identity 为唯一身份来源，
+        // 忽略客户端自报的 X-User-Id / X-Tenant-Id / X-Data-Perm / X-Column-Perm / X-Roles / X-Env，
+        // 杜绝身份伪造与越权；未启用认证时才回退到宿主网关注入的请求头。
+        io.github.xiaoyi0424.hyperflow.spi.auth.Identity verifiedIdentity = null;
         if (tokenVerifier != null) {
             String auth = exchange.getRequestHeaders().getFirst("Authorization");
             String token = auth != null && auth.startsWith("Bearer ") ? auth.substring(7) : auth;
-            if (token == null || token.isBlank() || tokenVerifier.verify(token).isEmpty()) {
+            if (token == null || token.isBlank()) {
+                error[0] = true;
+                respond(exchange, 401, "{\"error\":\"UNAUTHORIZED\"}");
+                return;
+            }
+            verifiedIdentity = tokenVerifier.verify(token).orElse(null);
+            if (verifiedIdentity == null) {
                 error[0] = true;
                 respond(exchange, 401, "{\"error\":\"UNAUTHORIZED\"}");
                 return;
             }
         }
+        BizContext ctx = contextOf(exchange, verifiedIdentity);
 
         // 访问决策（可选）：默认拒绝，策略命中才放行
-        if (accessControl != null && !accessControl.decide(accessRequest(exchange, ctx, tableName, method))) {
+        if (accessControl != null && !accessControl.decide(
+                accessRequest(exchange, ctx, tableName, method, verifiedIdentity))) {
             error[0] = true;
             respond(exchange, 403, "{\"error\":\"FORBIDDEN\"}");
             return;
@@ -396,15 +406,20 @@ public final class CrudHttpAdapter {
     }
 
     private AccessDecisionEngine.Request accessRequest(HttpExchange exchange, BizContext ctx,
-                                                       String tableName, String method) {
+                                                       String tableName, String method,
+                                                       io.github.xiaoyi0424.hyperflow.spi.auth.Identity identity) {
         Set<String> roles = new HashSet<>();
-        String header = exchange.getRequestHeaders().getFirst("X-Roles");
-        if (header != null && !header.isBlank()) {
-            for (String r : header.split(",")) {
-                roles.add(r.trim());
+        if (identity != null) {
+            roles.addAll(identity.roles());
+        } else {
+            String header = exchange.getRequestHeaders().getFirst("X-Roles");
+            if (header != null && !header.isBlank()) {
+                for (String r : header.split(",")) {
+                    roles.add(r.trim());
+                }
             }
         }
-        String env = exchange.getRequestHeaders().getFirst("X-Env");
+        String env = identity == null ? exchange.getRequestHeaders().getFirst("X-Env") : null;
         return new AccessDecisionEngine.Request(ctx.userId(), roles, tableName, method,
                 env == null ? "prod" : env);
     }
@@ -413,11 +428,29 @@ public final class CrudHttpAdapter {
         return registeredPlans.stream().filter(p -> p.tableName().equals(tableName)).findFirst();
     }
 
-    private BizContext contextOf(HttpExchange exchange) {
-        String tenant = exchange.getRequestHeaders().getFirst("X-Tenant-Id");
-        String user = exchange.getRequestHeaders().getFirst("X-User-Id");
-        String perm = exchange.getRequestHeaders().getFirst("X-Data-Perm");
-        String colPerm = exchange.getRequestHeaders().getFirst("X-Column-Perm");
+    private BizContext contextOf(HttpExchange exchange,
+                                 io.github.xiaoyi0424.hyperflow.spi.auth.Identity identity) {
+        String tenant;
+        String user;
+        String perm;
+        String colPerm;
+        if (identity != null) {
+            // 认证身份优先：身份与权限一律来自已验签令牌，忽略客户端头
+            tenant = identity.tenantId() == null || identity.tenantId().isBlank()
+                    ? "default" : identity.tenantId();
+            user = identity.userId() == null || identity.userId().isBlank()
+                    ? "anonymous" : identity.userId();
+            perm = identity.permissions().stream()
+                    .filter(p -> p.startsWith("data:"))
+                    .map(p -> p.substring(5))
+                    .findFirst().orElse("self");
+            colPerm = identity.permissions().contains("columns:all") ? "all" : "base";
+        } else {
+            tenant = exchange.getRequestHeaders().getFirst("X-Tenant-Id");
+            user = exchange.getRequestHeaders().getFirst("X-User-Id");
+            perm = exchange.getRequestHeaders().getFirst("X-Data-Perm");
+            colPerm = exchange.getRequestHeaders().getFirst("X-Column-Perm");
+        }
         String traceId = exchange.getRequestHeaders().getFirst("X-Trace-Id");
         Map<String, String> attrs = new HashMap<>();
         if (perm != null) {

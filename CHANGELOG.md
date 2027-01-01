@@ -324,3 +324,10 @@
 - 新增 `StaticTokenVerifier`；`HyperFlowServer` 支持 `HYPERFLOW_API_TOKEN` 环境变量启用令牌认证（及 `start` 可选 TokenVerifier 重载）。
 - 新增 `docs/GETTING_STARTED.md`、可运行示例 `examples/quickstart/` 与 `deploy/production-config.example.json`。
 - 新增 `StaticTokenVerifierTest`(1)、`ProdConfigLoaderTest`(2)；默认 214 项 / Profile 237 项测试全绿。
+
+## 阶段 AA（2027-01-01 · 安全评估与身份伪造高危修复）
+
+- 新增 `逻辑文档/20270101_安全评估报告.md`（高危 1 / 中危 3 / 低危 3）。
+- 修复高危 H1：`TokenVerifier.verify()` 返回的 Identity 现为 BizContext 唯一身份来源，启用认证时忽略客户端伪造的 X-User-Id/X-Tenant-Id/X-Data-Perm/X-Column-Perm/X-Roles/X-Env；CrudHttpAdapter 与 HyperFlowApplication 同步修复。
+- 新增 `StageAAIdentityBindingTest`：伪造身份头不得绕过行/租户隔离。
+- 默认构建 215 项全绿。

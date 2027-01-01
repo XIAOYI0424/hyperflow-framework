@@ -310,9 +310,13 @@ public final class HyperFlowApplication {
                     + JsonCodec.write(actionName) + "}");
             return;
         }
-        if (tokenVerifier != null && !authorized(exchange, tokenVerifier)) {
-            respond(exchange, 401, "{\"error\":\"UNAUTHORIZED\"}");
-            return;
+        io.github.xiaoyi0424.hyperflow.spi.auth.Identity verifiedIdentity = null;
+        if (tokenVerifier != null) {
+            verifiedIdentity = verifyIdentity(exchange, tokenVerifier);
+            if (verifiedIdentity == null) {
+                respond(exchange, 401, "{\"error\":\"UNAUTHORIZED\"}");
+                return;
+            }
         }
         if (shutdown != null && !shutdown.tryEnter()) {
             respond(exchange, 503, "{\"error\":\"SHUTTING_DOWN\"}");
@@ -325,7 +329,7 @@ public final class HyperFlowApplication {
             JsonCommand jsonCommand = new JsonCommand(
                     payload.isBlank() ? Map.of() : JsonCodec.parseObject(payload));
             Command command = def.decoder() != null ? def.decoder().apply(jsonCommand) : jsonCommand;
-            Object result = registry.execute(actionName, command, contextOf(exchange));
+            Object result = registry.execute(actionName, command, contextOf(exchange, verifiedIdentity));
             if (result == null) {
                 respond(exchange, 204, "");
             } else {
@@ -357,17 +361,35 @@ public final class HyperFlowApplication {
         }
     }
 
-    private static boolean authorized(HttpExchange exchange, TokenVerifier verifier) {
+    private static io.github.xiaoyi0424.hyperflow.spi.auth.Identity verifyIdentity(
+            HttpExchange exchange, TokenVerifier verifier) {
         String auth = exchange.getRequestHeaders().getFirst("Authorization");
         String token = auth != null && auth.startsWith("Bearer ") ? auth.substring(7) : auth;
-        return token != null && !token.isBlank() && verifier.verify(token).isPresent();
+        return token == null || token.isBlank() ? null : verifier.verify(token).orElse(null);
     }
 
-    private static BizContext contextOf(HttpExchange exchange) {
-        String tenant = exchange.getRequestHeaders().getFirst("X-Tenant-Id");
-        String user = exchange.getRequestHeaders().getFirst("X-User-Id");
-        String perm = exchange.getRequestHeaders().getFirst("X-Data-Perm");
-        String colPerm = exchange.getRequestHeaders().getFirst("X-Column-Perm");
+    private static BizContext contextOf(HttpExchange exchange,
+                                        io.github.xiaoyi0424.hyperflow.spi.auth.Identity identity) {
+        String tenant;
+        String user;
+        String perm;
+        String colPerm;
+        if (identity != null) {
+            tenant = identity.tenantId() == null || identity.tenantId().isBlank()
+                    ? "default" : identity.tenantId();
+            user = identity.userId() == null || identity.userId().isBlank()
+                    ? "anonymous" : identity.userId();
+            perm = identity.permissions().stream()
+                    .filter(p -> p.startsWith("data:"))
+                    .map(p -> p.substring(5))
+                    .findFirst().orElse("self");
+            colPerm = identity.permissions().contains("columns:all") ? "all" : "base";
+        } else {
+            tenant = exchange.getRequestHeaders().getFirst("X-Tenant-Id");
+            user = exchange.getRequestHeaders().getFirst("X-User-Id");
+            perm = exchange.getRequestHeaders().getFirst("X-Data-Perm");
+            colPerm = exchange.getRequestHeaders().getFirst("X-Column-Perm");
+        }
         String traceId = exchange.getRequestHeaders().getFirst("X-Trace-Id");
         Map<String, String> attrs = new HashMap<>();
         if (perm != null) {
