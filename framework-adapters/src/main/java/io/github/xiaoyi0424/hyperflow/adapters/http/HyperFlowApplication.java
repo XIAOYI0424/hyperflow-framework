@@ -230,6 +230,9 @@ public final class HyperFlowApplication {
         }
 
         public Running start(int port) throws IOException {
+            TokenVerifier effectiveVerifier = tokenVerifier != null
+                    ? tokenVerifier
+                    : resolveTokenVerifier(System.getenv());
             RecordStorePort actualStore = store;
             if (actualStore == null) {
                 actualStore = fileStoreDir != null ? new FileRecordStore(fileStoreDir) : new InMemoryRecordStore();
@@ -246,8 +249,8 @@ public final class HyperFlowApplication {
                     .withTracer(tracer)
                     .withGracefulShutdown(shutdown)
                     .withReadyProbe(() -> true);
-            if (tokenVerifier != null) {
-                adapter.withTokenVerifier(tokenVerifier);
+            if (effectiveVerifier != null) {
+                adapter.withTokenVerifier(effectiveVerifier);
             }
             if (corsOrigin != null && !corsOrigin.isBlank()) {
                 adapter.withCors(corsOrigin);
@@ -275,11 +278,24 @@ public final class HyperFlowApplication {
                     registerAction(registry, def);
                 }
                 adapter.withEndpoint("/actions/", exchange -> handleAction(exchange, actions, registry,
-                        metrics, tracer, shutdown, tokenVerifier));
+                        metrics, tracer, shutdown, effectiveVerifier));
             }
             HttpServer server = adapter.start(port);
             return new Running(server, adapter, server.getAddress().getPort(), shutdown);
         }
+    }
+
+    /**
+     * 安全基线：环境变量 HYPERFLOW_API_TOKEN 非空时自动启用静态令牌认证，
+     * 与 HyperFlowServer 保持一致；业务代码无需写任何认证装配代码。
+     */
+    static TokenVerifier resolveTokenVerifier(Map<String, String> env) {
+        String token = env.get("HYPERFLOW_API_TOKEN");
+        if (token == null || token.isBlank()) {
+            return null;
+        }
+        return new io.github.xiaoyi0424.hyperflow.adapters.auth.StaticTokenVerifier(
+                token, env.get("HYPERFLOW_API_USER"), env.get("HYPERFLOW_API_TENANT"), null);
     }
 
     private static List<StabilityStage> defaultStages(TraceRecorder tracer, long timeoutSeconds) {

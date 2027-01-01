@@ -95,6 +95,10 @@ java -jar dist/hyperflow-demo.jar 8080 data/hyperflow web-demo
 
 # 运行快速开始示例（业务模型 JSON + 业务动作）
 java -cp dist/hyperflow-demo.jar examples/quickstart/QuickstartApp.java 8080
+
+# 独立部署：只需 jar + models.json + 业务类字节码（无需框架源码/仓库目录）
+export HYPERFLOW_API_TOKEN=<your-token> HYPERFLOW_API_USER=alice HYPERFLOW_API_TENANT=t1
+java -cp hyperflow-demo.jar:. QuickstartApp 8080 models.json
 ```
 
 调用示例（租户/用户/权限通过请求头传入）：
@@ -123,13 +127,13 @@ curl -X POST $BASE/actions/product.rename -H "Content-Type: application/json" -d
 | 缓存 | 模型 `cacheTtlSec > 0` 且注入 `CachePort` 时按 ID 读缓存、写失效、异常降级 |
 | 稳定性管道 | 超时、租户舱壁、追踪、幂等（`X-Request-Id`）、审计（可用 `withStages` 自定义） |
 | 可观测与运维 | `/metrics`（Prometheus 文本）、`/health/live`、`/health/ready`、优雅停机 drain |
-| 安全基线 | `withTokenVerifier(...)`；`HyperFlowServer` 支持环境变量 `HYPERFLOW_API_TOKEN` 启用令牌认证（`Authorization: Bearer <token>`），并可用 `HYPERFLOW_API_USER/TENANT` 指定固定身份 |
+| 安全基线 | `withTokenVerifier(...)`；`HyperFlowServer` 与 `HyperFlowApplication` 均自动读取环境变量 `HYPERFLOW_API_TOKEN` 启用令牌认证（`Authorization: Bearer <token>`），并可用 `HYPERFLOW_API_USER/TENANT` 指定固定身份；启用认证时客户端身份/权限头一律忽略 |
 | 跨域 / 静态页 | `withCors("*")`、`withStaticSite("/demo/", dir)`（同源托管静态页） |
 
 ## 6. 安全基线（生产必读）
 
 - 测试环境可不设认证；**生产环境必须启用认证**（`withTokenVerifier(...)` 或 `HYPERFLOW_API_TOKEN`），并配合 `withAccessControl(...)`（默认拒绝策略）。
-- 默认 `X-Data-Perm` 需由宿主网关注入，不要信任外部伪造头；建议在生产网关统一写入并做来源校验。
+- 启用认证后，`TokenVerifier.verify()` 返回的 `Identity` 是唯一身份来源：服务端忽略客户端 `X-User-Id/X-Tenant-Id/X-Data-Perm/X-Column-Perm/X-Roles` 等头，防止伪造越权；未启用认证时这些头才用于网关/测试上下文注入。
 - 测试后及时收回暴露端口与 CORS `*`。
 
 ## 7. 生产部署
@@ -166,4 +170,4 @@ docker run -p 8080:8080 -e HYPERFLOW_API_TOKEN=<token> -e JAVA_HEAP=256m hyperfl
 - **端口/数据目录**：`HyperFlowServer 8080 data/hyperflow web-demo`（第 3 个参数为页面目录，可省略）；`HyperFlowApplication.builder().withFileStore(...)`。
 - **想用自定义 Token/JWT/RBAC**：实现 `TokenVerifier` 并 `withTokenVerifier(...)`；测试可用 `StaticTokenVerifier`；生产可用 `UnifiedTokenVerifier`（HS256/RS256/JWKS）。
 - **模型要用 YAML/别的结构**：当前配置加载器读 JSON（零第三方依赖）；若需 YAML 可在宿主侧自行解析后用 `withModelConfigJson(json)` 传入。
-- **模型升级/关系字段**：当前支持字段级校验与基础类型；关联关系与管理界面属于后续路线（见 `逻辑文档/20270101_框架目标评估_只写业务即可部署.md`）。
+- **模型升级/关系字段**：已支持非主键唯一约束、一对多关系（`GET /api/{table}/{id}/{relation}`）、字段规则、脱敏与管理界面 `/admin/`；评估与补齐记录见 `逻辑文档/20270101_框架目标评估_只写业务即可部署.md`。

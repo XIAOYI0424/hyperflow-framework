@@ -143,6 +143,21 @@ class StageXApplicationTest {
         }
     }
 
+    @Test
+    void envTokenBaselineAppliesWithoutBusinessCodeChanges() {
+        assertNull(HyperFlowApplication.resolveTokenVerifier(Map.of()),
+                "未设置令牌时保持显式装配语义");
+        TokenVerifier verifier = HyperFlowApplication.resolveTokenVerifier(Map.of(
+                "HYPERFLOW_API_TOKEN", "env-secret",
+                "HYPERFLOW_API_USER", "alice",
+                "HYPERFLOW_API_TENANT", "t1"));
+        assertNotNull(verifier);
+        assertFalse(verifier.verify("bad").isPresent());
+        Identity identity = verifier.verify("env-secret").orElseThrow();
+        assertEquals("alice", identity.userId());
+        assertEquals("t1", identity.tenantId());
+    }
+
     private HttpResponse<String> postWithAuth(String base, String path, String body) throws Exception {
         return client.send(req(base + path)
                         .header("Authorization", "Bearer secret")

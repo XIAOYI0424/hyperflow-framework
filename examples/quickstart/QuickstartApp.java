@@ -4,6 +4,7 @@ import io.github.xiaoyi0424.hyperflow.domain.command.Command;
 import io.github.xiaoyi0424.hyperflow.domain.command.JsonCommand;
 import io.github.xiaoyi0424.hyperflow.spi.BusinessHandler;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -33,6 +34,9 @@ public final class QuickstartApp {
 
     public static void main(String[] args) throws Exception {
         int port = args.length > 0 ? Integer.parseInt(args[0]) : 8080;
+        Path modelConfig = args.length > 1 ? Path.of(args[1])
+                : Files.isRegularFile(Path.of("models.json")) ? Path.of("models.json")
+                : Path.of("examples/quickstart/models.json");
 
         // 动作 1：通用 JSON 命令
         BusinessHandler<JsonCommand, Map<String, Object>> health = (cmd, ctx) -> {
@@ -49,7 +53,7 @@ public final class QuickstartApp {
                 Map.of("id", cmd.id(), "renamedTo", cmd.name());
 
         HyperFlowApplication.Running app = HyperFlowApplication.builder()
-                .withModelConfig(Path.of("examples/quickstart/models.json"))
+                .withModelConfig(modelConfig)
                 .withMasker(new DataMaskingPolicy(Map.of("note", DataMaskingPolicy.DataLevel.SECRET)))
                 .withFileStore(Path.of("data/quickstart"))
                 .withAction("product.health", health)
