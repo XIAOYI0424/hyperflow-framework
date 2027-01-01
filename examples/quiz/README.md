@@ -71,5 +71,6 @@ bash examples/quiz/smoke-test.sh
 - **受治理规则校验**：题目写入前经 `BusinessGateway.validate("Question", record)` 复用 `models.json` 声明式 rules 兜底（业务自身的题型/选项/答案一致性校验无法声明式表达，仍由 `normalizeQuestion` 负责）。
 - **持久化序列器**：三张表主键经 `Running.sequencer()`（`FileSequencer`，落盘于 `data/quiz/sequencer/`）发放，重启不回退；绑定时自动从存量数据恢复水位，序列号与既有记录不冲突。
 - **CAS 乐观锁判分**：`exam.submit` 采用「读版本 → 确定性判分 → `casUpdate` 提交」，并发交卷冲突自动重读重判，杜绝相互覆盖。
+- **批量原子写导入**：`question.import` 经 `store.batch` 一次提交全部题目（补齐 AK 事务语义），任一失败整体回滚，不再出现"导入了半截题库"；不支持批写的存储自动降级为逐条插入。
 - **错误提示**：结构化错误体 `{"error":"BAD_REQUEST","detail":"…"}`，前端提示优先展示 `detail`。
 - **查询语义边界**：题库是租户共享资源（学生要答他人出的题），组卷选题走 `RecordStorePort` 租户级读取；本人答卷列表（`exam.myAttempts`）等用户域数据才适合走调用者权限的网关查询。

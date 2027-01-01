@@ -35,4 +35,26 @@ public interface RecordStorePort {
     default boolean casUpdate(String model, String id, long expectedVersion, Map<String, Object> record) {
         return false;
     }
+
+    /**
+     * 存储层查询下推（补齐阶段 AJ）：按等值过滤条件返回候选记录（已排序，未分页）。
+     * 下推仅是性能优化——治理（租户/行级权限、列级投影）仍由 CrudEngine 在候选集上
+     * 统一执行，调用方不可借此越权。
+     *
+     * <p>不支持的实现抛出 {@link UnsupportedOperationException}，引擎自动回退
+     * {@link #findAll} + 内存过滤。排序语义与 {@link RecordQuery} 一致：
+     * 数值字段按数值比较，其余按字符串比较。
+     */
+    default List<Map<String, Object>> find(String model, RecordQuery query) {
+        throw new UnsupportedOperationException("Query pushdown not supported by this store");
+    }
+
+    /**
+     * 批量原子写（补齐阶段 AK · 事务语义）：操作列表作为整体提交，
+     * 全部成功或全部不生效；中途失败时不保留部分结果。
+     * 不支持的实现抛出 {@link UnsupportedOperationException}。
+     */
+    default void batch(List<RecordOperation> operations) {
+        throw new UnsupportedOperationException("Atomic batch write not supported by this store");
+    }
 }

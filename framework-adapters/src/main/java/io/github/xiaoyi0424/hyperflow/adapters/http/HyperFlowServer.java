@@ -345,10 +345,16 @@ public final class HyperFlowServer {
     }
 
     /**
-     * 安全基线：环境变量 HYPERFLOW_API_TOKEN 非空时启用静态令牌认证（Authorization: Bearer &lt;token&gt;），
-     * 可用 HYPERFLOW_API_USER / HYPERFLOW_API_TENANT 指定固定身份（默认 api-user / default）。
+     * 安全基线：环境变量 HYPERFLOW_USERS_FILE 指向 JSON 用户目录时启用多用户认证
+     * （每用户独立令牌/租户/权限）；否则 HYPERFLOW_API_TOKEN 非空时启用静态令牌认证
+     * （Authorization: Bearer &lt;token&gt;），可用 HYPERFLOW_API_USER / HYPERFLOW_API_TENANT
+     * 指定固定身份（默认 api-user / default）。
      */
     private static io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier resolveTokenVerifier() {
+        String usersFile = System.getenv("HYPERFLOW_USERS_FILE");
+        if (usersFile != null && !usersFile.isBlank()) {
+            return io.github.xiaoyi0424.hyperflow.adapters.auth.FileUserDirectory.load(Paths.get(usersFile));
+        }
         String token = System.getenv("HYPERFLOW_API_TOKEN");
         if (token == null || token.isBlank()) {
             return null;

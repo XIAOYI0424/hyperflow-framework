@@ -97,6 +97,37 @@ class CrudEngineQueryTest {
     }
 
     @Test
+    void sensitiveFieldFilterRequiresColumnPermission() {
+        ExecutionPlan plan = new ModelCompiler().compile(new ModelDef("Secret", 1, false, null, 0,
+                List.of(FieldDef.pk("id", FieldType.LONG),
+                        FieldDef.of("answer", FieldType.STRING).withSensitive())));
+        PermissionProvider columnsTenant = new PermissionProvider() {
+            @Override
+            public String name() {
+                return "data-all-columns-tenant";
+            }
+
+            @Override
+            public String dataPermissionExpression(String modelName, BizContext context) {
+                return modelName.endsWith(".columns") ? "tenant" : "all";
+            }
+        };
+        BizContext ctx = BizContext.of("t1", "u1", "tr", "rq");
+        CrudEngine guarded = new CrudEngine(new CrudEngineTest.MapRecordStore(), columnsTenant);
+        guarded.create(plan, Map.of("id", 1L, "answer", "B"), ctx);
+        IllegalArgumentException probe = assertThrows(IllegalArgumentException.class,
+                () -> guarded.query(plan, RecordQuery.none().withFilter("answer", "B"), ctx),
+                "无列级 all 权限时拒绝按敏感字段探测式过滤");
+        assertTrue(probe.getMessage().contains("answer"));
+        assertEquals(1, guarded.query(plan, RecordQuery.none(), ctx).total(), "无过滤条件不受影响");
+
+        CrudEngine open = new CrudEngine(new CrudEngineTest.MapRecordStore(), allPermission());
+        open.create(plan, Map.of("id", 1L, "answer", "B"), ctx);
+        assertEquals(1, open.query(plan, RecordQuery.none().withFilter("answer", "B"), ctx).total(),
+                "列级 all 权限可按敏感字段过滤");
+    }
+
+    @Test
     void payloadValidatorEnforcesDeclaredRulesWithoutWriting() {
         ExecutionPlan plan = new ModelCompiler().compile(new ModelDef("Item", 1, false, null, 0,
                 List.of(FieldDef.pk("id", FieldType.LONG),

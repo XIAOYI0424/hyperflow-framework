@@ -12,7 +12,6 @@ import io.github.xiaoyi0424.hyperflow.spi.governance.FieldMasker;
 import io.github.xiaoyi0424.hyperflow.spi.permission.PermissionProvider;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -144,36 +143,29 @@ public final class CrudEngine {
     }
 
     /**
-     * 受治理条件查询：权限过滤先行，再应用等值过滤、排序与分页。
-     * 查询条件只能缩小范围，无法用于越权读取；返回项经过列级权限投影与脱敏。
+     * 受治理条件查询：等值过滤/排序优先下推到存储层（候选集仍逐一复核权限），
+     * 存储不支持时回退 findAll + 内存过滤；分页在权限过滤之后执行，
+     * 返回项经过列级权限投影与脱敏。敏感字段的等值过滤需要列级 all 权限（防探测）。
      */
     public RecordQueryResult query(ExecutionPlan plan, RecordQuery query, BizContext ctx) {
         Objects.requireNonNull(query, "query");
-        List<Map<String, Object>> filtered = new ArrayList<>();
-        for (Map<String, Object> rec : store.findAll(plan.tableName())) {
-            if (!allowed(plan, rec, ctx) || !matchesFilters(query.filters(), rec)) {
-                continue;
+        requireFilterPerm(plan, query, ctx);
+        List<Map<String, Object>> candidates = pushDown(plan, query);
+        List<Map<String, Object>> permitted = new ArrayList<>();
+        for (Map<String, Object> rec : candidates) {
+            if (allowed(plan, rec, ctx) && query.matches(rec)) {
+                permitted.add(rec);
             }
-            filtered.add(rec);
         }
-        long total = filtered.size();
+        long total = permitted.size();
         if (!query.orders().isEmpty()) {
-            Comparator<Map<String, Object>> comparator = (a, b) -> 0;
-            for (RecordQuery.Order order : query.orders()) {
-                Comparator<Map<String, Object>> next = Comparator.comparing(
-                        r -> r.get(order.field()), CrudEngine::compareValues);
-                if (order.descending()) {
-                    next = next.reversed();
-                }
-                comparator = comparator.thenComparing(next);
-            }
-            filtered.sort(comparator);
+            permitted.sort(query.sortComparator());
         }
-        List<Map<String, Object>> pageItems = filtered;
+        List<Map<String, Object>> pageItems = permitted;
         if (query.paged()) {
-            int from = Math.min((query.pageNo() - 1) * query.pageSize(), filtered.size());
-            int to = Math.min(from + query.pageSize(), filtered.size());
-            pageItems = filtered.subList(from, to);
+            int from = Math.min((query.pageNo() - 1) * query.pageSize(), permitted.size());
+            int to = Math.min(from + query.pageSize(), permitted.size());
+            pageItems = permitted.subList(from, to);
         }
         List<Map<String, Object>> items = new ArrayList<>();
         for (Map<String, Object> rec : pageItems) {
@@ -182,27 +174,38 @@ public final class CrudEngine {
         return new RecordQueryResult(total, items);
     }
 
-    /** 等值过滤：数值按数值比较，其余按字符串比较。 */
-    private static boolean matchesFilters(Map<String, Object> filters, Map<String, Object> record) {
-        for (Map.Entry<String, Object> f : filters.entrySet()) {
-            Object actual = record.get(f.getKey());
-            Object expected = f.getValue();
-            if (expected instanceof Number en && actual instanceof Number an) {
-                if (en.doubleValue() != an.doubleValue()) {
-                    return false;
-                }
-            } else if (!Objects.equals(String.valueOf(actual), String.valueOf(expected))) {
-                return false;
+    /** 敏感字段等值过滤防护：无列级 all 权限时拒绝按敏感字段探测式过滤。 */
+    private void requireFilterPerm(ExecutionPlan plan, RecordQuery query, BizContext ctx) {
+        boolean includeSensitive = "all".equalsIgnoreCase(
+                permissionProvider.dataPermissionExpression(plan.modelName() + ".columns", ctx));
+        if (includeSensitive) {
+            return;
+        }
+        for (String field : query.filters().keySet()) {
+            FieldDef fieldDef = plan.field(field).orElse(null);
+            if (fieldDef != null && fieldDef.sensitive()) {
+                throw new IllegalArgumentException("Filtering on sensitive field requires column permission: "
+                        + field);
             }
         }
-        return true;
     }
 
-    private static int compareValues(Object a, Object b) {
-        if (a instanceof Number na && b instanceof Number nb) {
-            return Double.compare(na.doubleValue(), nb.doubleValue());
+    /** 查询下推：存储支持时返回候选集（已过滤已排序），否则回退 findAll。 */
+    private List<Map<String, Object>> pushDown(ExecutionPlan plan, RecordQuery query) {
+        try {
+            return store.find(plan.tableName(), query);
+        } catch (UnsupportedOperationException fallback) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Map<String, Object> rec : store.findAll(plan.tableName())) {
+                if (query.matches(rec)) {
+                    out.add(rec);
+                }
+            }
+            if (!query.orders().isEmpty()) {
+                out.sort(query.sortComparator());
+            }
+            return out;
         }
-        return String.valueOf(a).compareTo(String.valueOf(b));
     }
 
     public void delete(ExecutionPlan plan, Object id, BizContext ctx) {

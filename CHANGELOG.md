@@ -367,6 +367,13 @@
 - 局域网服务器 `XXX` 建立 ED25519 SSH 免密密钥；18082 独立业务实例（jar + `models.json` + `BusinessHandler` 字节码）实机验收全部通过；更新 `逻辑文档/20270101_框架目标评估_只写业务即可部署.md`（目标达成度约 95%）与 `docs/GETTING_STARTED.md`。
 - 默认构建 **221 项** / `-Pprod-adapters` **244 项**测试全绿，文档数字校验与许可证双扫描通过；积压的 9 个本地提交与本轮交付一并推送 `origin/main`。
 
+## 补齐 AJ~AL · 存储下推、事务语义与多用户身份（2027-01-01）
+
+- **阶段 AJ · 存储层查询下推**：`RecordStorePort.find(model, RecordQuery)` 下推契约；`FileRecordStore` 过滤字段惰性二级索引（数值与数值字符串归一化同键，写时增量维护、重启重建）；`JdbcRecordStore` 新增 `hf_index` 索引表并将等值过滤下推为 EXISTS 子查询；`RecordQuery.matches/sortComparator` 共享语义（引擎与三种存储同源，无漂移）；CrudEngine 对下推候选集逐条复核权限、分页在权限过滤后，并新增敏感字段等值过滤防护（需列级 all 权限）。
+- **阶段 AK · 批量原子写**：`RecordOperation` + `RecordStorePort.batch` 全部成功或全部不生效——文件存储快照回滚（预检失败不动数据/持久化失败恢复缓存与版本），内存存储快照回滚，JDBC 单连接事务 commit/rollback；答题系统批量导入接入 batch（带降级回退）。
+- **阶段 AL · 多用户身份目录**：`FileUserDirectory` JSON 用户文件（每用户独立令牌/租户/角色/权限），常量时间比较 + fail-closed；`HYPERFLOW_USERS_FILE` 自动接线，优先于单令牌基线，Server 与 Application 同源生效。
+- 测试 236→**248 项**（新增 12 项），生产 Profile 259→**271 项**；SPI 接口 38→**39 个**；答题冒烟 27/27 通过（batch 导入路径实测），文档数字校验与 ArchUnit 红线全过。详见 [`逻辑文档/20270101_补齐AJ至AL_存储下推事务与多用户身份.md`](逻辑文档/20270101_补齐AJ至AL_存储下推事务与多用户身份.md)。
+
 ## 补齐 AF~AI · 答题实测反馈的框架补齐（2027-01-01）
 
 - **阶段 AF · 受治理业务查询**：新增 `spi.data.RecordQuery/RecordQueryResult` 与 `adapters.business.BusinessGateway`（过滤/排序/分页，权限过滤先行），`CrudEngine.query` 与 MCP `CrudRecordQueryAdapter` 同步支持条件查询；`Running.gateway()` 暴露业务网关。

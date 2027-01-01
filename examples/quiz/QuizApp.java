@@ -5,6 +5,7 @@ import io.github.xiaoyi0424.hyperflow.control.json.JsonCodec;
 import io.github.xiaoyi0424.hyperflow.domain.command.JsonCommand;
 import io.github.xiaoyi0424.hyperflow.domain.context.BizContext;
 import io.github.xiaoyi0424.hyperflow.spi.BusinessHandler;
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordOperation;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordQuery;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordQueryResult;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
@@ -230,13 +231,21 @@ public final class QuizApp {
             }
             List<Long> ids = new ArrayList<>();
             long now = System.currentTimeMillis();
+            List<RecordOperation> ops = new ArrayList<>();
             for (Map<String, Object> record : records) {
                 long id = nextId("quiz.question");
                 record.put("id", id);
                 record.put("created_at", now);
                 requireDeclaredRules(record);
-                store.insert(Q, String.valueOf(id), record);
+                ops.add(RecordOperation.insert(Q, String.valueOf(id), record));
                 ids.add(id);
+            }
+            try {
+                store.batch(ops); // 批量原子写：任一失败整体回滚，不留半截题库
+            } catch (UnsupportedOperationException unsupported) {
+                for (RecordOperation op : ops) {
+                    store.insert(op.model(), op.id(), op.record()); // 不支持批写的存储逐条降级
+                }
             }
             return Map.of("imported", ids.size(), "ids", ids);
         }

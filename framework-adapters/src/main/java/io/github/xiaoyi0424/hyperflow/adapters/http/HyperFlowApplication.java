@@ -320,10 +320,15 @@ public final class HyperFlowApplication {
     }
 
     /**
-     * 安全基线：环境变量 HYPERFLOW_API_TOKEN 非空时自动启用静态令牌认证，
+     * 安全基线：环境变量 HYPERFLOW_USERS_FILE 指向 JSON 用户目录时启用多用户认证
+     * （每用户独立令牌/租户/权限）；否则 HYPERFLOW_API_TOKEN 非空时启用静态令牌认证，
      * 与 HyperFlowServer 保持一致；业务代码无需写任何认证装配代码。
      */
     static TokenVerifier resolveTokenVerifier(Map<String, String> env) {
+        String usersFile = env.get("HYPERFLOW_USERS_FILE");
+        if (usersFile != null && !usersFile.isBlank()) {
+            return io.github.xiaoyi0424.hyperflow.adapters.auth.FileUserDirectory.load(Path.of(usersFile));
+        }
         String token = env.get("HYPERFLOW_API_TOKEN");
         if (token == null || token.isBlank()) {
             return null;
