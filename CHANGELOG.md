@@ -351,3 +351,11 @@
 - 新增独立 `archetype/`（maven-archetype）：一键生成只含 models.json + BusinessHandler 的业务应用骨架。
 - 实测 install → archetype:generate → compile → 启动运行全链路通过（动作/规则/唯一约束生效）。
 - 根 11 模块基线与 220 项测试不变。
+
+## 补齐阶段 AE（2027-01-01 · 服务器实测：安全 + P1/P2 + 真实协议联调）
+
+- 部署 392K 单 jar 到 `XXX:18080`（令牌认证 + `/demo/` + `/admin/`），另起 18081 自定义模型演练实例。
+- 安全门禁实测：无令牌 401、H1 伪造身份头无效、7 治理端点 200。
+- 唯一约束/规则/一对多关系实测：400/201/400/关系查询 2 条子记录。
+- `scripts/ProdProtocolDrill.java` 真实 RESP2/Nacos/ShenYu/Event 协议联调 9/9 通过。
+- 200 并发提交 200/200 全 201、0 错误；归档 `逻辑文档/20270101_服务器实测报告_安全与P1P2.md`。
