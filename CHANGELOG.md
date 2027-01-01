@@ -273,3 +273,10 @@
 - README 新增「项目数字基线」段落（11 模块 / 34 SPI / 8 端口 / 13 ArchUnit 规则 / 191 测试）。
 - 重写 `scripts/check-project-numbers.sh`：硬性校验 5 项数字，兼容 Markdown 加粗标记。
 - CI 新增 `Documentation project numbers guard` 步骤。
+
+## 补齐阶段 T（2027-01-01 · 运维演练证据归档脚手架）
+
+- 新增 `PitrRestoreSimulator`：全量备份 + 增量 WAL 定点恢复到 T-1s，记录 RPO/RTO/恢复记录数。
+- 新增 `DrillEvidenceReport`：汇总 7 项故障注入、灰度回滚、PITR 恢复的结构化 JSON 证据。
+- 新增 `StageTDrillEvidenceTest`：7 项故障 + 灰度回滚 + PITR 共 9 条证据逐项本地复验。
+- 默认构建 192 项 / Profile 213 项测试全绿。
