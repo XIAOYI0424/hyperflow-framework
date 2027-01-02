@@ -49,6 +49,7 @@ public final class CrudHttpAdapter {
     private io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier tokenVerifier;
     private io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown shutdown;
     private io.github.xiaoyi0424.hyperflow.adapters.store.InstrumentedRecordStore storeMetrics;
+    private GlobalRateLimiter rateLimiter;
     private java.util.function.BooleanSupplier readyProbe;
     private String corsOrigin;
     private final Map<String, HttpHandler> extraEndpoints = new java.util.LinkedHashMap<>();
@@ -135,18 +136,40 @@ public final class CrudHttpAdapter {
         return this;
     }
 
+    /**
+     * 挂载进程级全局限流（补齐阶段 AU）：全部 HTTP 端点（/api、/actions、/auth、
+     * 静态页、健康探针除外——探针不过限流以免探活被误杀）共享一个令牌桶，超限 429。
+     */
+    public CrudHttpAdapter withGlobalRateLimit(GlobalRateLimiter limiter) {
+        this.rateLimiter = Objects.requireNonNull(limiter, "limiter");
+        return this;
+    }
+
     /** 停止接收新请求并等待在途请求排空；未配置优雅停机时返回 true。 */
     public boolean drain(long timeoutMs) {
         return shutdown == null || shutdown.drain(timeoutMs);
     }
 
     public HttpServer start(int port) throws IOException {
-        HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
+        return start(port, null);
+    }
+
+    /** 启动服务：提供 SSLContext 时使用 {@code HttpsServer} 内建 HTTPS（补齐阶段 AU）。 */
+    public HttpServer start(int port, javax.net.ssl.SSLContext sslContext) throws IOException {
+        HttpServer server;
+        if (sslContext != null) {
+            com.sun.net.httpserver.HttpsServer https =
+                    com.sun.net.httpserver.HttpsServer.create(new InetSocketAddress(port), 0);
+            https.setHttpsConfigurator(new com.sun.net.httpserver.HttpsConfigurator(sslContext));
+            server = https;
+        } else {
+            server = HttpServer.create(new InetSocketAddress(port), 0);
+        }
         server.createContext("/api/", wrap(this::handleApi));
         server.createContext("/openapi.json", wrap(this::handleOpenApi));
-        server.createContext("/metrics", wrap(this::handleMetrics));
-        server.createContext("/health/live", wrap(exchange -> respond(exchange, 200, "{\"status\":\"UP\"}")));
-        server.createContext("/health/ready", wrap(exchange -> {
+        server.createContext("/metrics", wrapExempt(this::handleMetrics));
+        server.createContext("/health/live", wrapExempt(exchange -> respond(exchange, 200, "{\"status\":\"UP\"}")));
+        server.createContext("/health/ready", wrapExempt(exchange -> {
             boolean accepting = shutdown == null || shutdown.accepting();
             boolean externalReady = readyProbe == null || readyProbe.getAsBoolean();
             boolean ready = accepting && externalReady;
@@ -171,8 +194,32 @@ public final class CrudHttpAdapter {
         return server;
     }
 
-    /** 全局包装：启用 CORS 时附带响应头并统一应答 OPTIONS 预检（204，不进入业务与停机门控）。 */
+    /**
+     * 全局包装：全局限流（429）→ CORS 响应头与 OPTIONS 预检（204）→ 业务处理。
+     * 探针/指标在 start() 注册时使用 {@link #wrapExempt} 豁免限流（监控探活不被业务洪峰误伤）。
+     */
     private HttpHandler wrap(HttpHandler handler) {
+        HttpHandler wrapped = handler;
+        if (rateLimiter != null) {
+            GlobalRateLimiter limiter = rateLimiter;
+            HttpHandler base = wrapped;
+            wrapped = exchange -> {
+                if (!limiter.tryAcquire()) {
+                    respond(exchange, 429, "{\"error\":\"RATE_LIMITED\"}");
+                    return;
+                }
+                base.handle(exchange);
+            };
+        }
+        return withCors(wrapped);
+    }
+
+    /** 豁免限流的注册包装（探针与指标），CORS 行为不变。 */
+    private HttpHandler wrapExempt(HttpHandler handler) {
+        return withCors(handler);
+    }
+
+    private HttpHandler withCors(HttpHandler handler) {
         if (corsOrigin == null) {
             return handler;
         }
@@ -266,6 +313,10 @@ public final class CrudHttpAdapter {
                 : new PrometheusTextExporter().render(metrics.snapshot(), "hyperflow");
         if (storeMetrics != null) {
             text = text + storeMetrics.renderPrometheus("hyperflow");
+        }
+        if (rateLimiter != null) {
+            text = text + "# TYPE hyperflow_rate_limited_total counter\n"
+                    + "hyperflow_rate_limited_total " + rateLimiter.rejectedCount() + "\n";
         }
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "text/plain; version=0.0.4; charset=utf-8");

@@ -399,6 +399,13 @@
 - **阶段 AP**：新增 `scripts/ClusterReplicaDrill.java` 单机多副本集群形态验收——共享 HSQLDB 文件库双副本：读写可见、跨副本 CAS、并发写 101 条、ORDER BY 数值序下推、副本故障存活，**8/8 通过**。
 - 测试：默认 255 项不变；生产 Profile 278→**279 项**（新增 `TypedJdbcQueryPushdownTest`）。详见 [`逻辑文档/20270101_第五轮评估_ORDER下推与多副本形态.md`](逻辑文档/20270101_第五轮评估_ORDER下推与多副本形态.md)。
 
+## 补齐 AS~AU · 原子语义透传、身份运营面与传输安全（2027-01-02）
+
+- **阶段 AS**：`TypedJdbcRecordStore` / `TypedJdbcCatalogStore` 实现批量原子写（跨模型单连接事务，全部成功或全部不生效；预检未知模型 fail-closed；版本表随事务回滚），AK 语义完整透传到类型化列存储。
+- **阶段 AT**：`FileUserDirectory` 增 `createUser/removeUser/resetPassword`（随机令牌 + PBKDF2 哈希 + 原子落盘 + 热更新）；admin-only 用户管控端点 `POST/DELETE /auth/users`、`POST /auth/users/{id}/password`；`LoginRateLimiter` 登录失败窗口限流（429）、`LoginAuditLog` 登录审计（不含口令）与 `GET /auth/audit`。
+- **阶段 AU**：`TlsContextLoader` + `HttpsServer` 内建 HTTPS（PKCS12/JKS，环境变量 `HYPERFLOW_TLS_KEYSTORE` / `_PASSWORD`）；`GlobalRateLimiter` 进程级令牌桶（429 + 探针/指标豁免 + `hyperflow_rate_limited_total`），环境变量 `HYPERFLOW_GLOBAL_RATE_LIMIT` 与 builder 双入口。
+- 测试 258→**263 项**（新增 5 项），生产 Profile 284→**291 项**（新增 7 项：默认 5 + 生产模块 2）；文档数字校验与 ArchUnit/SpotBugs High/PMD/JaCoCo 70% 全过。详见 [`逻辑文档/20270102_补齐阶段AS至AU_原子语义身份运营与传输安全.md`](逻辑文档/20270102_补齐阶段AS至AU_原子语义身份运营与传输安全.md)。
+
 ## 补齐阶段 AQ~AR（2027-01-02 · 多模型类型化存储接入与存储监控服务）
 
 - **阶段 AQ**：新增 `TypedJdbcCatalogStore` 多模型类型化列存储注册中心（register 链式注册，表名/模型名双路由，未知模型 fail-closed）；`ShardingRecordStore`/`ReadWriteSplittingStore` 新增 `find` 下推路由（广播合并全局重排 / 读节点路由，含回退语义）；`ProdHyperFlowServer` 分片节点升级接入位。

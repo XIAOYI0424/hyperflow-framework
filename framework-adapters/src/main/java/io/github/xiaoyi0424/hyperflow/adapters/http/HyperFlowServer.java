@@ -142,6 +142,17 @@ public final class HyperFlowServer {
                                 Path webDir, String corsOrigin,
                                 io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier tokenVerifier)
             throws IOException {
+        return start(port, store, storeLabel, readyProbe, webDir, corsOrigin, tokenVerifier, null, null);
+    }
+
+    /** 启动服务（追加可选 TLS 上下文与进程级全局限流，补齐阶段 AU）。 */
+    public static Running start(int port, io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort store,
+                                String storeLabel, java.util.function.BooleanSupplier readyProbe,
+                                Path webDir, String corsOrigin,
+                                io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier tokenVerifier,
+                                javax.net.ssl.SSLContext sslContext,
+                                io.github.xiaoyi0424.hyperflow.adapters.http.GlobalRateLimiter rateLimiter)
+            throws IOException {
         ExecutionPlan plan = new ModelCompiler().compile(orderModel());
         DataMaskingPolicy masker = new DataMaskingPolicy(
                 Map.of("internal_note", DataMaskingPolicy.DataLevel.SECRET));
@@ -216,10 +227,18 @@ public final class HyperFlowServer {
         if (tokenVerifier != null) {
             adapter.withTokenVerifier(tokenVerifier);
             if (tokenVerifier instanceof io.github.xiaoyi0424.hyperflow.adapters.auth.FileUserDirectory users) {
+                io.github.xiaoyi0424.hyperflow.adapters.auth.LoginRateLimiter loginLimiter =
+                        new io.github.xiaoyi0424.hyperflow.adapters.auth.LoginRateLimiter();
+                io.github.xiaoyi0424.hyperflow.adapters.auth.LoginAuditLog loginAudit =
+                        new io.github.xiaoyi0424.hyperflow.adapters.auth.LoginAuditLog();
                 adapter.withEndpoint("/auth/login",
-                        io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.login(users));
+                        io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.login(users, loginLimiter, loginAudit));
                 adapter.withEndpoint("/auth/users",
-                        io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.users(users, users));
+                        io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.userAdmin(users, users));
+                adapter.withEndpoint("/auth/users/",
+                        io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.userAdmin(users, users));
+                adapter.withEndpoint("/auth/audit",
+                        io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.audit(loginAudit, users));
             }
         }
         adapter.withStoreMetrics(effectiveStore);
@@ -297,7 +316,10 @@ public final class HyperFlowServer {
             respondJson(exchange, 200, OpenApiGenerator.toJson(queryPlanAnalyzer.explain(queryPlan)));
         });
         adapter.register(plan);
-        HttpServer server = adapter.start(port);
+        if (rateLimiter != null) {
+            adapter.withGlobalRateLimit(rateLimiter);
+        }
+        HttpServer server = adapter.start(port, sslContext);
         return new Running(server, adapter, server.getAddress().getPort(), shutdown);
     }
 
@@ -344,15 +366,29 @@ public final class HyperFlowServer {
         Path webDir = resolveWebDir(args);
         String corsOrigin = resolveCorsOrigin(args);
         io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier verifier = resolveTokenVerifier();
+        javax.net.ssl.SSLContext sslContext = resolveSslContext();
+        io.github.xiaoyi0424.hyperflow.adapters.http.GlobalRateLimiter rateLimiter =
+                io.github.xiaoyi0424.hyperflow.adapters.http.HyperFlowApplication
+                        .resolveGlobalRateLimit(System.getenv());
         Running running = start(port, new FileRecordStore(dataDir), "file", () -> true,
-                webDir, corsOrigin, verifier);
-        System.out.println("HyperFlow server listening on http://127.0.0.1:" + running.port()
+                webDir, corsOrigin, verifier, sslContext, rateLimiter);
+        System.out.println("HyperFlow server listening on " + (sslContext == null ? "http" : "https")
+                + "://127.0.0.1:" + running.port()
                 + " (dataDir=" + dataDir.toAbsolutePath() + ")"
                 + (webDir != null ? ", demo page at /demo/" : "")
                 + (corsOrigin != null ? ", CORS=" + corsOrigin : "")
                 + (verifier != null ? ", auth=token" : ""));
         Runtime.getRuntime().addShutdownHook(new Thread(running::close));
         Thread.currentThread().join();
+    }
+
+    /** 环境变量 HYPERFLOW_TLS_KEYSTORE / HYPERFLOW_TLS_KEYSTORE_PASSWORD 自动启用内建 HTTPS。 */
+    private static javax.net.ssl.SSLContext resolveSslContext() {
+        String keystore = System.getenv("HYPERFLOW_TLS_KEYSTORE");
+        return keystore == null || keystore.isBlank()
+                ? null
+                : io.github.xiaoyi0424.hyperflow.adapters.http.TlsContextLoader.load(
+                        Paths.get(keystore), System.getenv("HYPERFLOW_TLS_KEYSTORE_PASSWORD"));
     }
 
     /**

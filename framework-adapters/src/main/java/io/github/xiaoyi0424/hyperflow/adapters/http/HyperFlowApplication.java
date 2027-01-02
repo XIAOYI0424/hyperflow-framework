@@ -148,6 +148,9 @@ public final class HyperFlowApplication {
         private TokenVerifier tokenVerifier;
         private String corsOrigin;
         private long timeoutSeconds = 5;
+        private Path tlsKeystore;
+        private String tlsKeystorePassword;
+        private GlobalRateLimiter rateLimiter;
 
         public Builder withModel(ModelDef model) {
             models.add(Objects.requireNonNull(model, "model"));
@@ -238,6 +241,24 @@ public final class HyperFlowApplication {
             return this;
         }
 
+        /** 启用内建 HTTPS（PKCS12/JKS 密钥库）；亦可通过 HYPERFLOW_TLS_KEYSTORE / _PASSWORD 环境变量配置。 */
+        public Builder withTls(Path keystore, String keystorePassword) {
+            this.tlsKeystore = Objects.requireNonNull(keystore, "keystore");
+            this.tlsKeystorePassword = keystorePassword;
+            return this;
+        }
+
+        /** 启用进程级全局限流（QPS 上限，桶容量与 QPS 相同）；亦可通过 HYPERFLOW_GLOBAL_RATE_LIMIT 配置。 */
+        public Builder withGlobalRateLimit(double permitsPerSecond) {
+            return withGlobalRateLimit(new GlobalRateLimiter(permitsPerSecond, permitsPerSecond));
+        }
+
+        /** 挂载自定义进程级全局限流器（令牌桶）。 */
+        public Builder withGlobalRateLimit(GlobalRateLimiter limiter) {
+            this.rateLimiter = Objects.requireNonNull(limiter, "limiter");
+            return this;
+        }
+
         public Builder withStaticSite(String prefix, Path dir) {
             String normalized = prefix.endsWith("/") ? prefix : prefix + "/";
             staticSites.put(normalized, Objects.requireNonNull(dir, "dir"));
@@ -291,13 +312,26 @@ public final class HyperFlowApplication {
             if (effectiveVerifier != null) {
                 adapter.withTokenVerifier(effectiveVerifier);
                 if (effectiveVerifier instanceof io.github.xiaoyi0424.hyperflow.adapters.auth.FileUserDirectory users) {
+                    io.github.xiaoyi0424.hyperflow.adapters.auth.LoginRateLimiter loginLimiter =
+                            new io.github.xiaoyi0424.hyperflow.adapters.auth.LoginRateLimiter();
+                    io.github.xiaoyi0424.hyperflow.adapters.auth.LoginAuditLog loginAudit =
+                            new io.github.xiaoyi0424.hyperflow.adapters.auth.LoginAuditLog();
                     adapter.withEndpoint("/auth/login",
-                            io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.login(users));
+                            io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.login(users, loginLimiter, loginAudit));
                     adapter.withEndpoint("/auth/users",
-                            io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.users(users, users));
+                            io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.userAdmin(users, users));
+                    adapter.withEndpoint("/auth/users/",
+                            io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.userAdmin(users, users));
+                    adapter.withEndpoint("/auth/audit",
+                            io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.audit(loginAudit, users));
                 }
             }
             adapter.withStoreMetrics(instrumentedStore);
+            GlobalRateLimiter effectiveLimiter = rateLimiter != null ? rateLimiter : resolveGlobalRateLimit(System.getenv());
+            if (effectiveLimiter != null) {
+                adapter.withGlobalRateLimit(effectiveLimiter);
+            }
+            javax.net.ssl.SSLContext sslContext = resolveSslContext(tlsKeystore, tlsKeystorePassword, System.getenv());
             if (corsOrigin != null && !corsOrigin.isBlank()) {
                 adapter.withCors(corsOrigin);
             }
@@ -326,9 +360,36 @@ public final class HyperFlowApplication {
                 adapter.withEndpoint("/actions/", exchange -> handleAction(exchange, actions, registry,
                         metrics, tracer, shutdown, effectiveVerifier));
             }
-            HttpServer server = adapter.start(port);
+            HttpServer server = adapter.start(port, sslContext);
             return new Running(server, adapter, server.getAddress().getPort(), shutdown, gateway, effectiveSequencer);
         }
+    }
+
+    /** 环境变量 HYPERFLOW_GLOBAL_RATE_LIMIT（QPS 上限）自动启用进程级全局限流。 */
+    static GlobalRateLimiter resolveGlobalRateLimit(Map<String, String> env) {
+        String qps = env.get("HYPERFLOW_GLOBAL_RATE_LIMIT");
+        if (qps == null || qps.isBlank()) {
+            return null;
+        }
+        double value = Double.parseDouble(qps.trim());
+        return new GlobalRateLimiter(value, value);
+    }
+
+    /** 环境变量 HYPERFLOW_TLS_KEYSTORE / HYPERFLOW_TLS_KEYSTORE_PASSWORD 自动启用内建 HTTPS。 */
+    static javax.net.ssl.SSLContext resolveSslContext(Path explicitKeystore, String explicitPassword,
+                                                       Map<String, String> env) {
+        Path keystore = explicitKeystore;
+        String password = explicitPassword;
+        if (keystore == null) {
+            String fromEnv = env.get("HYPERFLOW_TLS_KEYSTORE");
+            if (fromEnv != null && !fromEnv.isBlank()) {
+                keystore = Path.of(fromEnv);
+            }
+        }
+        if (password == null) {
+            password = env.get("HYPERFLOW_TLS_KEYSTORE_PASSWORD");
+        }
+        return keystore == null ? null : TlsContextLoader.load(keystore, password);
     }
 
     /**

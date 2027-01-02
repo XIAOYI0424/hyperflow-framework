@@ -40,10 +40,13 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>热更新：{@code verify/authenticate/userSummaries} 读时检测文件 mtime，
  * 变化即自动重载——修改用户文件无需重启服务。
+ * 管控（补齐阶段 AT）：{@code createUser/removeUser/resetPassword} 提供用户增删与改密，
+ * 原子落盘（临时文件 + 原子替换）并即时生效；内存目录（{@link #of}）不支持管控写入。
  * 接线：{@code HYPERFLOW_USERS_FILE} 环境变量指向该文件时自动启用，
  * 优先于 {@code HYPERFLOW_API_TOKEN} 单令牌基线。
  */
 public final class FileUserDirectory implements TokenVerifier {
+    private static final java.security.SecureRandom SECURE_RANDOM = new java.security.SecureRandom();
     private final Map<String, UserEntry> byToken = new ConcurrentHashMap<>();
     private final Map<String, UserEntry> byUserId = new ConcurrentHashMap<>();
     private final Path file;
@@ -220,6 +223,145 @@ public final class FileUserDirectory implements TokenVerifier {
     public int userCount() {
         reloadIfNeeded();
         return byToken.size();
+    }
+
+    // ---------------------------------------------------------------- 管控能力（补齐阶段 AT）
+
+    /**
+     * 创建用户（admin 管控 API）：生成随机 API 令牌、PBKDF2 口令哈希，
+     * 原子落盘后立即生效（热更新语义）；返回生成的令牌——仅本次返回，
+     * 目录摘要与审计均不回显。
+     *
+     * @throws UnsupportedOperationException 内存目录（{@link #of} 构建）不支持管控写入
+     */
+    public synchronized String createUser(String userId, String tenantId, Set<String> roles,
+                                          Set<String> permissions, String password) {
+        requireWritable("createUser");
+        if (userId == null || userId.isBlank() || !userId.matches("[A-Za-z0-9_.@-]{1,64}")) {
+            throw new IllegalArgumentException("Invalid userId: " + userId);
+        }
+        if (tenantId == null || tenantId.isBlank()) {
+            throw new IllegalArgumentException("tenantId must not be blank");
+        }
+        if (password == null || password.length() < 6) {
+            throw new IllegalArgumentException("password must be at least 6 characters");
+        }
+        reloadIfNeeded();
+        if (byUserId.containsKey(userId)) {
+            throw new IllegalArgumentException("User already exists: " + userId);
+        }
+        String token = "hf-" + randomHex(24);
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("token", token);
+        entry.put("userId", userId);
+        entry.put("tenantId", tenantId);
+        entry.put("roles", new ArrayList<>(roles == null ? Set.of() : roles));
+        entry.put("permissions", new ArrayList<>(permissions == null ? Set.of() : permissions));
+        entry.put("passwordHash", PasswordHasher.hash(password));
+        List<Map<String, Object>> users = readUsersFromFile();
+        users.add(entry);
+        persistUsers(users);
+        reload();
+        return token;
+    }
+
+    /** 移除用户（admin 管控 API）：删除最后一个用户被拒绝（目录不可为空）。 */
+    public synchronized void removeUser(String userId) {
+        requireWritable("removeUser");
+        reloadIfNeeded();
+        if (!byUserId.containsKey(userId)) {
+            throw new IllegalArgumentException("User not found: " + userId);
+        }
+        List<Map<String, Object>> users = readUsersFromFile();
+        List<Map<String, Object>> remaining = new ArrayList<>();
+        for (Map<String, Object> entry : users) {
+            if (!userId.equals(String.valueOf(entry.get("userId")))) {
+                remaining.add(entry);
+            }
+        }
+        if (remaining.isEmpty()) {
+            throw new IllegalArgumentException("Cannot remove the last user: " + userId);
+        }
+        persistUsers(remaining);
+        reload();
+    }
+
+    /** 重置口令（admin 管控 API）：重算 PBKDF2 哈希并原子落盘，令牌保持不变。 */
+    public synchronized void resetPassword(String userId, String newPassword) {
+        requireWritable("resetPassword");
+        if (newPassword == null || newPassword.length() < 6) {
+            throw new IllegalArgumentException("password must be at least 6 characters");
+        }
+        reloadIfNeeded();
+        if (!byUserId.containsKey(userId)) {
+            throw new IllegalArgumentException("User not found: " + userId);
+        }
+        List<Map<String, Object>> users = readUsersFromFile();
+        for (Map<String, Object> entry : users) {
+            if (userId.equals(String.valueOf(entry.get("userId")))) {
+                entry.put("passwordHash", PasswordHasher.hash(newPassword));
+            }
+        }
+        persistUsers(users);
+        reload();
+    }
+
+    private void requireWritable(String operation) {
+        if (file == null) {
+            throw new UnsupportedOperationException(
+                    "In-memory user directory is immutable: " + operation
+                            + " requires a file-backed FileUserDirectory");
+        }
+    }
+
+    private List<Map<String, Object>> readUsersFromFile() {
+        try {
+            Map<String, Object> root = JsonCodec.parseObject(Files.readString(file, StandardCharsets.UTF_8));
+            List<Map<String, Object>> users = new ArrayList<>();
+            for (Object item : (List<?>) root.getOrDefault("users", List.of())) {
+                if (item instanceof Map<?, ?> map) {
+                    Map<String, Object> copy = new LinkedHashMap<>();
+                    map.forEach((k, v) -> copy.put(String.valueOf(k), v));
+                    users.add(copy);
+                }
+            }
+            return users;
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException("Failed to read user directory: " + file, e);
+        }
+    }
+
+    /** 原子落盘：临时文件 + 原子替换（与 FileRecordStore 同一纪律）。 */
+    private void persistUsers(List<Map<String, Object>> users) {
+        Path tmp = file.resolveSibling(file.getFileName() + "." + Thread.currentThread().getId()
+                + "-" + System.nanoTime() + ".tmp");
+        try {
+            Files.writeString(tmp, JsonCodec.write(Map.of("users", users)), StandardCharsets.UTF_8);
+            try {
+                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Failed to persist user directory: " + file, e);
+        } finally {
+            try {
+                Files.deleteIfExists(tmp);
+            } catch (java.io.IOException ignored) {
+                // 已被 move 消费或清理失败均可忽略
+            }
+        }
+    }
+
+    private static String randomHex(int byteCount) {
+        byte[] raw = new byte[byteCount];
+        SECURE_RANDOM.nextBytes(raw);
+        StringBuilder sb = new StringBuilder();
+        for (byte b : raw) {
+            sb.append(String.format("%02x", b));
+        }
+        return sb.toString();
     }
 
     private static String text(Map<?, ?> map, String key) {

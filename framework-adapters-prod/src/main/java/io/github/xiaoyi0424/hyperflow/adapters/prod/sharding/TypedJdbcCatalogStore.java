@@ -5,6 +5,8 @@ import io.github.xiaoyi0424.hyperflow.spi.data.RecordOperation;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordQuery;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
 
+import java.sql.SQLIntegrityConstraintViolationException;
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +22,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>作为分片节点接入 {@link ShardingRecordStore}（按主键哈希路由）与
  * {@link ReadWriteSplittingStore}（主写从读）时，每个分片/节点即可承载全部模型。
  * 查询下推（WHERE + ORDER BY 真实 SQL，见阶段 AO）按模型透传；
- * 未知模型 fail-closed 拒绝。批量原子写（AK）暂不支持，抛出 UnsupportedOperationException。
+ * 未知模型 fail-closed 拒绝。
+ *
+ * <p>补齐阶段 AS · 批量原子写：跨模型 batch 复用<b>同一连接</b>
+ * （所有注册模型共享 catalog 的 {@code DataSource}，同一物理库），
+ * 逐操作路由到对应模型后 commit/rollback——任一操作失败整批回滚，
+ * 版本表随记录同事务维护。
  */
 public final class TypedJdbcCatalogStore implements RecordStorePort {
     private final javax.sql.DataSource dataSource;
@@ -106,7 +113,37 @@ public final class TypedJdbcCatalogStore implements RecordStorePort {
 
     @Override
     public void batch(List<RecordOperation> operations) {
-        throw new UnsupportedOperationException(
-                "Atomic batch write is not supported by typed-column catalog store yet");
+        Objects.requireNonNull(operations, "operations");
+        if (operations.isEmpty()) {
+            return;
+        }
+        // 预检路由：未知模型 fail-closed，不动任何数据
+        for (RecordOperation op : operations) {
+            route(op.model());
+        }
+        try (java.sql.Connection c = dataSource.getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                for (RecordOperation op : operations) {
+                    route(op.model()).applyOperation(c, op);
+                }
+                c.commit();
+            } catch (Exception e) {
+                c.rollback();
+                if (e instanceof RuntimeException re) {
+                    throw re;
+                }
+                if (e instanceof SQLException se) {
+                    throw se;
+                }
+                throw new IllegalStateException(e);
+            } finally {
+                c.setAutoCommit(true);
+            }
+        } catch (SQLIntegrityConstraintViolationException e) {
+            throw new IllegalArgumentException("Duplicate id in batch: " + e.getMessage());
+        } catch (SQLException e) {
+            throw new IllegalStateException("batch failed: cross-model transaction", e);
+        }
     }
 }

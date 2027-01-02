@@ -3,6 +3,7 @@ package io.github.xiaoyi0424.hyperflow.adapters.prod.sharding;
 import io.github.xiaoyi0424.hyperflow.metadata.compile.ExecutionPlan;
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldDef;
 import io.github.xiaoyi0424.hyperflow.metadata.model.FieldType;
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordOperation;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordQuery;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
 
@@ -68,15 +69,8 @@ public final class TypedJdbcRecordStore implements RecordStorePort {
 
     @Override
     public void insert(String model, String id, Map<String, Object> record) {
-        List<String> cols = new ArrayList<>(plan.fields().keySet());
-        String placeholders = String.join(",", java.util.Collections.nCopies(cols.size(), "?"));
-        String sql = "INSERT INTO " + plan.tableName() + " (" + String.join(",", cols)
-                + ") VALUES (" + placeholders + ")";
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
-            bindParams(ps, plan, record, cols);
-            ps.executeUpdate();
-            initVersion(c, model, id);
+        try (Connection c = dataSource.getConnection()) {
+            applyInsert(c, model, id, record);
         } catch (SQLIntegrityConstraintViolationException e) {
             throw new IllegalArgumentException("Duplicate id: " + id + " in " + model);
         } catch (SQLException e) {
@@ -193,16 +187,95 @@ public final class TypedJdbcRecordStore implements RecordStorePort {
 
     @Override
     public void update(String model, String id, Map<String, Object> record) {
+        try (Connection c = dataSource.getConnection()) {
+            applyUpdate(c, model, id, record);
+        } catch (SQLException e) {
+            throw new IllegalStateException("update failed: " + model + "/" + id, e);
+        }
+    }
+
+    @Override
+    public void delete(String model, String id) {
+        try (Connection c = dataSource.getConnection()) {
+            applyDelete(c, model, id);
+        } catch (SQLException e) {
+            throw new IllegalStateException("delete failed: " + model + "/" + id, e);
+        }
+    }
+
+    /**
+     * 批量原子写（补齐阶段 AS）：单连接事务执行本模型操作，
+     * 全部成功或全部不生效；类型化列允许 NULL（按列可空性绑定），不做 null 预检。
+     */
+    @Override
+    public void batch(List<RecordOperation> operations) {
+        Objects.requireNonNull(operations, "operations");
+        if (operations.isEmpty()) {
+            return;
+        }
+        try (Connection c = dataSource.getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                for (RecordOperation op : operations) {
+                    applyOperation(c, op);
+                }
+                c.commit();
+            } catch (Exception e) {
+                c.rollback();
+                if (e instanceof RuntimeException re) {
+                    throw re;
+                }
+                if (e instanceof SQLException se) {
+                    throw se;
+                }
+                throw new IllegalStateException(e);
+            } finally {
+                c.setAutoCommit(true);
+            }
+        } catch (SQLIntegrityConstraintViolationException e) {
+            throw new IllegalArgumentException("Duplicate id in batch: " + e.getMessage());
+        } catch (SQLException e) {
+            throw new IllegalStateException("batch failed: " + plan.modelName(), e);
+        }
+    }
+
+    /**
+     * 在指定连接上应用单个操作（不提交）：供本存储 batch 与
+     * {@link TypedJdbcCatalogStore} 跨模型原子批写复用。
+     */
+    void applyOperation(Connection c, RecordOperation op) throws SQLException {
+        switch (op.type()) {
+            case INSERT -> applyInsert(c, op.model(), op.id(), op.record());
+            case UPDATE -> applyUpdate(c, op.model(), op.id(), op.record());
+            case DELETE -> applyDelete(c, op.model(), op.id());
+            default -> throw new IllegalStateException("Unknown operation type: " + op.type());
+        }
+    }
+
+    private void applyInsert(Connection c, String model, String id, Map<String, Object> record)
+            throws SQLException {
+        List<String> cols = new ArrayList<>(plan.fields().keySet());
+        String placeholders = String.join(",", java.util.Collections.nCopies(cols.size(), "?"));
+        String sql = "INSERT INTO " + plan.tableName() + " (" + String.join(",", cols)
+                + ") VALUES (" + placeholders + ")";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            bindParams(ps, plan, record, cols);
+            ps.executeUpdate();
+        }
+        initVersion(c, model, id);
+    }
+
+    private void applyUpdate(Connection c, String model, String id, Map<String, Object> record)
+            throws SQLException {
         List<String> cols = new ArrayList<>(plan.fields().keySet());
         cols.remove(plan.primaryKey());
         if (cols.isEmpty()) {
             return;
         }
-        String sets = String.join(",", cols.stream().map(c -> c + " = ?").toList());
+        String sets = String.join(",", cols.stream().map(col -> col + " = ?").toList());
         String sql = "UPDATE " + plan.tableName() + " SET " + sets
                 + " WHERE " + plan.primaryKey() + " = ?";
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             int idx = 1;
             for (String col : cols) {
                 bindParam(ps, idx++, plan.fields().get(col), record.get(col));
@@ -211,23 +284,17 @@ public final class TypedJdbcRecordStore implements RecordStorePort {
             if (ps.executeUpdate() == 0) {
                 throw new IllegalArgumentException("Not found: " + id);
             }
-            bumpVersion(c, model, id);
-        } catch (SQLException e) {
-            throw new IllegalStateException("update failed: " + model + "/" + id, e);
         }
+        bumpVersion(c, model, id);
     }
 
-    @Override
-    public void delete(String model, String id) {
+    private void applyDelete(Connection c, String model, String id) throws SQLException {
         String sql = "DELETE FROM " + plan.tableName() + " WHERE " + plan.primaryKey() + " = ?";
-        try (Connection c = dataSource.getConnection();
-             PreparedStatement ps = c.prepareStatement(sql)) {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
             bindPrimaryKey(ps, plan.primaryKey(), id);
             ps.executeUpdate();
-            clearVersion(c, model, id);
-        } catch (SQLException e) {
-            throw new IllegalStateException("delete failed: " + model + "/" + id, e);
         }
+        clearVersion(c, model, id);
     }
 
     /** 版本表常量：独立于记录表，跨副本共享（多副本 CAS 基础）。 */
