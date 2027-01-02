@@ -5,7 +5,8 @@ import sys
 import urllib.error
 import urllib.request
 
-BASE = "http://127.0.0.1:" + (sys.argv[1] if len(sys.argv) > 1 else "18091")
+HOST = sys.argv[2] if len(sys.argv) > 2 else "127.0.0.1"
+BASE = "http://" + HOST + ":" + (sys.argv[1] if len(sys.argv) > 1 else "18091")
 COUNT = 0
 
 
