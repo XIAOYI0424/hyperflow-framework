@@ -392,3 +392,9 @@
 - **阶段 AM · 动态身份**：新增 `PasswordHasher`（纯 JDK PBKDF2WithHmacSHA256，常量时间校验）；`FileUserDirectory` 支持可选 `passwordHash` 口令登录、mtime 热更新与不含令牌/哈希的用户摘要；`/auth/login`（公开）与 `/auth/users`（admin-only）随文件用户目录自动挂载（Server 与 Application 同源）；新增 RBAC 控制台 `web-admin/rbac.html`。
 - **阶段 AN · 查询语义合流**：新增 `spi.data.RecordQueries.sortAndPage` 单源排序/分页与 `QueryGuard` 字段白名单（未知过滤/排序字段 400）；`CrudEngine.query` 收敛到单源实现，分页保持权限过滤后执行。
 - 测试 248→**255 项**（新增 7 项），生产 Profile 271→**278 项**；详见 [`逻辑文档/20270101_第四轮评估_动态身份与查询合流.md`](逻辑文档/20270101_第四轮评估_动态身份与查询合流.md)。
+
+## 补齐阶段 AO~AP（2027-01-01 · ORDER BY 真实下推与多副本集群形态）
+
+- **阶段 AO**：`TypedJdbcRecordStore.find` 将等值过滤 + ORDER BY 下推为类型化列真实 SQL（数值/时间列真实序，过滤值按列类型归一化，未声明字段 fail-closed）；新增 `hf_record_version` 版本表与 `versionOf`/`casUpdate`（单连接事务 CAS，跨副本乐观锁，语义与 FileRecordStore 对齐）。分页保持权限过滤后执行（治理不搬家）。
+- **阶段 AP**：新增 `scripts/ClusterReplicaDrill.java` 单机多副本集群形态验收——共享 HSQLDB 文件库双副本：读写可见、跨副本 CAS、并发写 101 条、ORDER BY 数值序下推、副本故障存活，**8/8 通过**。
+- 测试：默认 255 项不变；生产 Profile 278→**279 项**（新增 `TypedJdbcQueryPushdownTest`）。详见 [`逻辑文档/20270101_第五轮评估_ORDER下推与多副本形态.md`](逻辑文档/20270101_第五轮评估_ORDER下推与多副本形态.md)。
