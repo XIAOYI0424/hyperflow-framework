@@ -1,3 +1,4 @@
+import io.github.xiaoyi0424.hyperflow.adapters.auth.FileUserDirectory;
 import io.github.xiaoyi0424.hyperflow.adapters.business.BusinessGateway;
 import io.github.xiaoyi0424.hyperflow.adapters.http.HyperFlowApplication;
 import io.github.xiaoyi0424.hyperflow.adapters.store.FileRecordStore;
@@ -45,13 +46,20 @@ public final class QuizApp {
         Path modelFile = args.length > 1 ? Path.of(args[1]) : defaultPath("models.json", "examples/quiz/models.json");
         Path uiDir = args.length > 2 ? Path.of(args[2]) : defaultPath("index.html", "examples/quiz");
         Path dataDir = args.length > 3 ? Path.of(args[3]) : Path.of("data/quiz");
+        Path usersFile = args.length > 4 ? Path.of(args[4]) : defaultPath("users.json", "examples/quiz/users.json");
 
-        RecordStorePort store = new FileRecordStore(dataDir);
+        FileUserDirectory users = Files.isRegularFile(usersFile) ? FileUserDirectory.load(usersFile) : null;
+        RecordStorePort store = new io.github.xiaoyi0424.hyperflow.adapters.store.InstrumentedRecordStore(
+                new FileRecordStore(dataDir));
         QuizService quiz = new QuizService(store);
 
-        HyperFlowApplication.Running app = HyperFlowApplication.builder()
+        HyperFlowApplication.Builder builder = HyperFlowApplication.builder()
                 .withModelConfig(modelFile)
-                .withStore(store)
+                .withStore(store);
+        if (users != null) {
+            builder.withTokenVerifier(users);
+        }
+        HyperFlowApplication.Running app = builder
                 .withAction("quiz.seedDemo", quiz::seedDemo)
                 .withAction("question.create", quiz::createQuestion)
                 .withAction("question.update", quiz::updateQuestion)
@@ -68,6 +76,7 @@ public final class QuizApp {
                 .withAction("exam.result", quiz::examResult)
                 .withAction("exam.myAttempts", quiz::myAttempts)
                 .withAction("exam.stats", quiz::examStats)
+                .withAction("exam.list", quiz::listExams)
                 .withStaticSite("/quiz/", uiDir)
                 .start(port);
 
@@ -77,6 +86,7 @@ public final class QuizApp {
         System.out.println("HyperFlow Quiz listening: http://127.0.0.1:" + app.port() + "/quiz/");
         System.out.println("  Models:  " + modelFile.toAbsolutePath());
         System.out.println("  Data:    " + dataDir.toAbsolutePath());
+        System.out.println("  Users:   " + (users == null ? "(未配置用户目录，使用环境变量令牌基线)" : usersFile.toAbsolutePath()));
         Runtime.getRuntime().addShutdownHook(new Thread(app::close));
         Thread.currentThread().join();
     }
@@ -142,6 +152,7 @@ public final class QuizApp {
         // ---------------------------------------------------------------- 题库
 
         public Map<String, Object> seedDemo(JsonCommand cmd, BizContext ctx) {
+            requireStaff(ctx);
             if (!listTenant(Q, ctx).isEmpty()) {
                 return Map.of("seeded", 0, "message", "题库已存在数据，跳过示例种子");
             }
@@ -178,6 +189,7 @@ public final class QuizApp {
         }
 
         public Map<String, Object> createQuestion(JsonCommand cmd, BizContext ctx) {
+            requireStaff(ctx);
             Map<String, Object> record = normalizeQuestion(cmd.body(), null, ctx);
             long id = nextId("quiz.question");
             record.put("id", id);
@@ -188,6 +200,7 @@ public final class QuizApp {
         }
 
         public Map<String, Object> updateQuestion(JsonCommand cmd, BizContext ctx) {
+            requireStaff(ctx);
             long id = cmd.requiredLong("id");
             Map<String, Object> existing = requireOwned(Q, id, ctx);
             Map<String, Object> merged = new LinkedHashMap<>(existing);
@@ -200,6 +213,7 @@ public final class QuizApp {
         }
 
         public Map<String, Object> deleteQuestion(JsonCommand cmd, BizContext ctx) {
+            requireStaff(ctx);
             long id = cmd.requiredLong("id");
             requireOwned(Q, id, ctx);
             for (Map<String, Object> exam : listTenant(E, ctx)) {
@@ -212,6 +226,7 @@ public final class QuizApp {
         }
 
         public Map<String, Object> importQuestions(JsonCommand cmd, BizContext ctx) {
+            requireStaff(ctx);
             Object raw = cmd.body().get("questions");
             if (!(raw instanceof List<?> items) || items.isEmpty()) {
                 throw new IllegalArgumentException("questions 必须是非空数组");
@@ -251,6 +266,7 @@ public final class QuizApp {
         }
 
         public Map<String, Object> listQuestions(JsonCommand cmd, BizContext ctx) {
+            requireStaff(ctx);
             String category = cmd.string("category");
             String keyword = cmd.string("keyword");
             List<Map<String, Object>> out = new ArrayList<>();
@@ -265,12 +281,13 @@ public final class QuizApp {
                         .contains(keyword.toLowerCase(Locale.ROOT))) {
                     continue;
                 }
-                out.add(questionView(r, true));
+                out.add(questionView(r, seesAnswer(ctx)));
             }
             return Map.of("questions", out, "total", out.size());
         }
 
         public Map<String, Object> questionStats(JsonCommand cmd, BizContext ctx) {
+            requireStaff(ctx);
             Map<Long, long[]> counts = new LinkedHashMap<>();
             for (Map<String, Object> attempt : listTenant(A, ctx)) {
                 if (!"GRADED".equals(attempt.get("status"))) {
@@ -308,6 +325,7 @@ public final class QuizApp {
         // ---------------------------------------------------------------- 试卷
 
         public Map<String, Object> createExam(JsonCommand cmd, BizContext ctx) {
+            requireStaff(ctx);
             String title = requiredText(cmd, "title", "试卷名称");
             String description = cmd.string("description");
             String category = cmd.string("category");
@@ -355,6 +373,7 @@ public final class QuizApp {
         }
 
         public Map<String, Object> publishExam(JsonCommand cmd, BizContext ctx) {
+            requireStaff(ctx);
             long id = cmd.requiredLong("id");
             Map<String, Object> exam = requireOwned(E, id, ctx);
             if (!"DRAFT".equals(exam.get("status"))) {
@@ -367,6 +386,7 @@ public final class QuizApp {
         }
 
         public Map<String, Object> closeExam(JsonCommand cmd, BizContext ctx) {
+            requireStaff(ctx);
             long id = cmd.requiredLong("id");
             Map<String, Object> exam = requireOwned(E, id, ctx);
             if ("CLOSED".equals(exam.get("status"))) {
@@ -378,6 +398,7 @@ public final class QuizApp {
         }
 
         public Map<String, Object> deleteExam(JsonCommand cmd, BizContext ctx) {
+            requireStaff(ctx);
             long id = cmd.requiredLong("id");
             requireOwned(E, id, ctx);
             for (Map<String, Object> attempt : listTenant(A, ctx)) {
@@ -552,6 +573,7 @@ public final class QuizApp {
         }
 
         public Map<String, Object> examStats(JsonCommand cmd, BizContext ctx) {
+            requireStaff(ctx);
             List<Map<String, Object>> exams = listTenant(E, ctx);
             List<Map<String, Object>> attempts = listTenant(A, ctx);
             long graded = 0;
@@ -599,6 +621,35 @@ public final class QuizApp {
                 byExam.add(row);
             }
             return Map.of("summary", summary, "exams", byExam);
+        }
+
+        /** 试卷列表：教职可见全部状态；学生仅见已发布试卷（不含题目ID）。 */
+        public Map<String, Object> listExams(JsonCommand cmd, BizContext ctx) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Map<String, Object> e : listTenant(E, ctx)) {
+                boolean staff = isStaff(ctx);
+                if (!staff && !"PUBLISHED".equals(e.get("status"))) {
+                    continue;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", asLong(e.get("id")));
+                row.put("title", e.get("title"));
+                row.put("description", e.get("description") == null ? "" : e.get("description"));
+                row.put("category", e.get("category") == null ? "" : e.get("category"));
+                row.put("questionCount", asLong(e.get("question_count")));
+                row.put("totalScore", asLong(e.get("total_score")));
+                row.put("passScore", asLong(e.get("pass_score")));
+                row.put("durationMinutes", asLong(e.get("duration_minutes")));
+                row.put("status", e.get("status"));
+                row.put("createdAt", asLong(e.get("created_at")));
+                row.put("publishedAt", asLong(e.get("published_at")));
+                if (staff) {
+                    row.put("questionIds", parseIds(e.get("question_ids")));
+                }
+                out.add(row);
+            }
+            out.sort(Comparator.comparingLong((Map<String, Object> r) -> asLong(r.get("id"))).reversed());
+            return Map.of("exams", out, "total", out.size());
         }
 
         // ---------------------------------------------------------------- 内部工具
@@ -855,6 +906,22 @@ public final class QuizApp {
                 }
             }
             return out;
+        }
+
+        /** 教职身份（教师/管理员）：data:all；学生为 data:self。 */
+        private static boolean isStaff(BizContext ctx) {
+            return "all".equals(ctx.attributes().getOrDefault("hf.dataPerm", "self"));
+        }
+
+        /** 敏感答案可见性：教职且具备列级 columns:all（助教/监考等无敏感列权限者看不到答案）。 */
+        private static boolean seesAnswer(BizContext ctx) {
+            return isStaff(ctx) && "all".equals(ctx.attributes().getOrDefault("hf.columnPerm", "base"));
+        }
+
+        private static void requireStaff(BizContext ctx) {
+            if (!isStaff(ctx)) {
+                throw new IllegalArgumentException("仅教师/管理员可执行此操作");
+            }
         }
 
         private static long maxId(RecordStorePort store, String table) {

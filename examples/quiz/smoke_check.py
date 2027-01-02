@@ -1,23 +1,26 @@
+#!/usr/bin/env python3
+"""在线答题系统端到端冒烟：PBKDF2 动态身份（教师/学生/管理员）、多租户、角色权限、
+题库、组卷、限时答题、判分、幂等、统计与 CRUD 治理断言。"""
 import json
 import sys
 import urllib.error
 import urllib.request
 
-PORT = sys.argv[1]
-TOKEN = sys.argv[2]
-BASE = f"http://127.0.0.1:{PORT}"
+PORT = sys.argv[1] if len(sys.argv) > 1 else "18090"
+HOST = sys.argv[2] if len(sys.argv) > 2 else "127.0.0.1"
+BASE = "http://" + HOST + ":" + PORT
+COUNT = 0
+FAILED = 0
 
 
-def call(method, path, body=None, auth=True, headers=None):
+def call(method, path, body=None, token=None):
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(BASE + path, data=data, method=method)
     req.add_header("Content-Type", "application/json")
-    if auth:
-        req.add_header("Authorization", "Bearer " + TOKEN)
-    for k, v in (headers or {}).items():
-        req.add_header(k, v)
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
     try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with urllib.request.urlopen(req, timeout=10) as resp:
             raw = resp.read().decode("utf-8")
             try:
                 return resp.status, (json.loads(raw) if raw else None)
@@ -32,116 +35,220 @@ def call(method, path, body=None, auth=True, headers=None):
         return e.code, parsed
 
 
-def action(name, body=None, auth=True):
-    return call("POST", "/actions/" + name, body or {}, auth=auth)
+def action(name, body=None, token=None):
+    return call("POST", "/actions/" + name, body or {}, token)
+
+
+def login(username, password):
+    return call("POST", "/auth/login", {"username": username, "password": password})
 
 
 def expect(cond, msg):
+    global COUNT, FAILED
+    COUNT += 1
     if not cond:
-        raise AssertionError(msg)
-    print("  PASS:", msg)
+        FAILED += 1
+        print("  FAIL:", msg)
+    else:
+        print("  PASS:", msg)
 
 
-# 1) 静态页面与探针
-status, _ = call("GET", "/quiz/", auth=False)
-expect(status == 200, "GET /quiz/ 返回 200")
-status, body = call("GET", "/health/ready", auth=False)
-expect(status == 200 and body.get("status") == "READY", "健康探针 READY")
+def main():
+    # 1) 静态页面与探针
+    status, _ = call("GET", "/quiz/")
+    expect(status == 200, "GET /quiz/ 返回 200")
+    status, body = call("GET", "/health/ready")
+    expect(status == 200 and body.get("status") == "READY", "健康探针 READY")
 
-# 2) 未认证访问被拒绝
-status, _ = action("question.list", {}, auth=False)
-expect(status == 401, "未认证调用业务动作返回 401")
+    # 2) 未认证访问被拒绝
+    status, _ = action("question.list", {})
+    expect(status == 401, "未认证调用业务动作返回 401")
 
-# 3) 种子题库
-status, body = action("quiz.seedDemo")
-expect(status == 200 and body["seeded"] == 8, "载入 8 道示例题")
-status, bank = action("question.list")
-questions = bank["questions"]
-expect(len(questions) == 8 and all("answer" in q for q in questions), "题库列表返回 8 题且含答案")
+    # 3) 动态身份（PBKDF2 登录）与角色
+    status, _ = login("teacher", "wrong-pass")
+    expect(status == 401, "错误口令登录 401（fail-closed）")
+    s, tl = login("teacher", "teacher-pass-2027")
+    expect(s == 200 and "teacher" in tl.get("roles", []), "教师 PBKDF2 登录成功")
+    teacher = tl["token"]
+    s, al = login("alice", "alice-pass-2027")
+    expect(s == 200 and "student" in al.get("roles", []), "学生 alice PBKDF2 登录成功")
+    alice = al["token"]
+    s, bl = login("bob", "bob-pass-2027")
+    expect(s == 200, "学生 bob PBKDF2 登录成功")
+    bob = bl["token"]
+    s, pl = login("admin", "admin-pass-2027")
+    expect(s == 200 and "admin" in pl.get("roles", []), "管理员 PBKDF2 登录成功")
+    admin = pl["token"]
+    check_users, users = call("GET", "/auth/users", token=admin)
+    expect(check_users == 200 and len(users.get("users", [])) == 7, "管理员读取用户目录 7 人（双租户+教师+学生+助教）")
+    expect(all("passwordHash" not in u and "token" not in u for u in users["users"]),
+           "用户摘要不回显口令哈希与令牌")
 
-# 4) 校验规则：非法答案被拒
-status, _ = action("question.create", {
-    "type": "SINGLE", "category": "Java", "difficulty": "EASY", "stem": "非法答案测试",
-    "options": ["A项", "B项"], "answer": "D", "score": 10})
-expect(status == 400, "答案超出选项范围被 400 拒绝")
+    # 4) 角色门禁：学生不可管理题库/试卷/统计
+    status, _ = action("question.create", {
+        "type": "SINGLE", "category": "Java", "difficulty": "EASY", "stem": "学生越权出题",
+        "options": ["A项", "B项"], "answer": "A", "score": 5}, alice)
+    expect(status == 400, "学生无法新增题目（仅教职可管理）")
+    status, _ = action("question.list", {}, alice)
+    expect(status == 400, "学生不可读取带答案的题库列表（防泄题）")
+    status, _ = action("exam.stats", {}, alice)
+    expect(status == 400, "学生不可查看全站统计")
+    status, _ = action("question.stats", {}, alice)
+    expect(status == 400, "学生不可查看题目正确率分析")
+    status, _ = action("quiz.seedDemo", {}, alice)
+    expect(status == 400, "学生不可载入示例题库")
 
-# 5) 新增一道多选题
-status, created = action("question.create", {
-    "type": "MULTIPLE", "category": "Java", "difficulty": "MEDIUM", "stem": "以下属于 Java 集合框架的有？",
-    "options": ["ArrayList", "HashMap", "String", "HashSet"], "answer": "ABD", "score": 20, "analysis": "String 不是集合。"})
-expect(status == 200 and created["answer"] == "ABD", "新增多选题成功")
-multi_id = created["id"]
+    # 5) 教师载入示例题库
+    status, body = action("quiz.seedDemo", {}, teacher)
+    expect(status == 200 and body["seeded"] == 8, "教师载入 8 道示例题")
+    status, bank = action("question.list", {}, teacher)
+    questions = bank["questions"]
+    expect(len(questions) == 8 and all("answer" in q for q in questions), "教师题库列表返回 8 题且含答案")
 
-# 6) 创建试卷（选 5 道示例题 + 新多选题）
-ids = [q["id"] for q in questions[:5]] + [multi_id]
-status, exam = action("exam.create", {
-    "title": "Java 综合测验", "description": "冒烟测试用试卷", "questionIds": ids,
-    "durationMinutes": 30, "passScore": 30, "publish": True})
-expect(status == 200 and exam["status"] == "PUBLISHED" and exam["question_count"] == 6,
-       "创建并发布试卷（6 题）")
-exam_id = exam["id"]
-expect(exam["total_score"] == sum(q["score"] for q in questions[:5]) + 20, "试卷总分自动汇总")
+    # 6) 校验规则：非法答案被拒
+    status, _ = action("question.create", {
+        "type": "SINGLE", "category": "Java", "difficulty": "EASY", "stem": "非法答案测试",
+        "options": ["A项", "B项"], "answer": "D", "score": 10}, teacher)
+    expect(status == 400, "答案超出选项范围被 400 拒绝")
 
-# 7) 开始答题：不下发答案
-status, start = action("exam.start", {"examId": exam_id})
-expect(status == 200 and len(start["questions"]) == 6, "开始答题返回 6 道题")
-expect(all("answer" not in q and "analysis" not in q for q in start["questions"]),
-       "答题视图不泄漏正确答案与解析")
-attempt1 = start["attemptId"]
-expect(start["resumed"] is False and start["remainingSeconds"] > 0, "新答卷计时开始")
+    # 7) 教师新增多选题
+    status, created = action("question.create", {
+        "type": "MULTIPLE", "category": "Java", "difficulty": "MEDIUM", "stem": "以下属于 Java 集合框架的有？",
+        "options": ["ArrayList", "HashMap", "String", "HashSet"], "answer": "ABD", "score": 20,
+        "analysis": "String 不是集合。"}, teacher)
+    expect(status == 200 and created["answer"] == "ABD", "教师新增多选题成功")
+    multi_id = created["id"]
 
-# 8) 重复开始同一试卷：恢复同一进行中答卷
-status, resumed = action("exam.start", {"examId": exam_id})
-expect(resumed["attemptId"] == attempt1 and resumed["resumed"] is True, "重复开始恢复进行中答卷")
+    # 8) 教师创建试卷（选 5 道示例题 + 新多选题）
+    ids = [q["id"] for q in questions[:5]] + [multi_id]
+    status, exam = action("exam.create", {
+        "title": "Java 综合测验", "description": "冒烟测试用试卷", "questionIds": ids,
+        "durationMinutes": 30, "passScore": 30, "publish": True}, teacher)
+    expect(status == 200 and exam["status"] == "PUBLISHED" and exam["question_count"] == 6,
+           "创建并发布试卷（6 题）")
+    exam_id = exam["id"]
+    expect(exam["total_score"] == sum(q["score"] for q in questions[:5]) + 20, "试卷总分自动汇总")
 
-# 9) 提交错误答案：0 分且不通过
-status, result = action("exam.submit", {"attemptId": attempt1, "answers": {}})
-expect(status == 200 and result["score"] == 0 and result["passed"] is False and result["correctCount"] == 0,
-       "空答案判 0 分且不通过")
-expect(len(result["detail"]) == 6 and all(not d["correct"] for d in result["detail"]), "判分明细覆盖全部题目")
-status, replay = action("exam.submit", {"attemptId": attempt1, "answers": {}})
-expect(replay["score"] == 0, "重复提交已判分答卷幂等返回原结果")
+    # 8.1) 草稿试卷对学生不可见；已发布对全体可见且不含题目ID
+    status, draft = action("exam.create", {
+        "title": "未发布草稿试卷", "questionIds": ids[:2], "durationMinutes": 10, "publish": False}, teacher)
+    expect(status == 200 and draft["status"] == "DRAFT", "创建草稿试卷")
+    s, exam_list_student = action("exam.list", {}, alice)
+    expect(s == 200 and exam_list_student["total"] == 1
+           and exam_list_student["exams"][0]["id"] == exam_id, "学生 exam.list 仅见已发布试卷")
+    expect("questionIds" not in exam_list_student["exams"][0], "学生 exam.list 不含题目ID")
+    s, exam_list_teacher = action("exam.list", {}, teacher)
+    expect(s == 200 and exam_list_teacher["total"] == 2, "教师 exam.list 可见全部 2 张试卷（含草稿）")
 
-# 10) 提交正确答案：满分通过
-status, start2 = action("exam.start", {"examId": exam_id})
-attempt2 = start2["attemptId"]
-expect(attempt2 != attempt1, "重新开始生成新答卷")
-answer_by_id = {q["id"]: q["answer"] for q in questions}
-answer_by_id[multi_id] = "ABD"
-answers = {str(q["id"]): answer_by_id[q["id"]] for q in start2["questions"]}
-status, full = action("exam.submit", {"attemptId": attempt2, "answers": answers})
-expect(full["score"] == exam["total_score"] and full["passed"] is True and full["correctCount"] == 6,
-       "全对得满分并通过")
-expect(all(d["correct"] for d in full["detail"]), "满分答卷明细全部正确")
+    # 9) 开始答题：不下发答案
+    status, start = action("exam.start", {"examId": exam_id}, alice)
+    expect(status == 200 and len(start["questions"]) == 6, "开始答题返回 6 道题")
+    expect(all("answer" not in q and "analysis" not in q for q in start["questions"]),
+           "答题视图不泄漏正确答案与解析")
+    attempt1 = start["attemptId"]
+    expect(start["resumed"] is False and start["remainingSeconds"] > 0, "新答卷计时开始")
 
-# 11) 查看结果 & 我的答卷
-status, res = action("exam.result", {"attemptId": attempt2})
-expect(status == 200 and res["score"] == full["score"], "查询已判分答卷详情")
-status, mine = action("exam.myAttempts")
-expect(len(mine["attempts"]) == 2, "我的答题记录包含 2 次作答")
+    # 10) 重复开始同一试卷：恢复同一进行中答卷；bob 之间独立
+    status, resumed = action("exam.start", {"examId": exam_id}, alice)
+    expect(resumed["attemptId"] == attempt1 and resumed["resumed"] is True, "重复开始恢复进行中答卷")
+    s, bob_start = action("exam.start", {"examId": exam_id}, bob)
+    expect(s == 200 and bob_start["attemptId"] != attempt1, "不同学生答卷相互独立")
+    s, _ = action("exam.submit", {"attemptId": attempt1, "answers": {}}, bob)
+    expect(s == 400, "bob 无权提交 alice 的答卷")
 
-# 12) 统计
-status, stats = action("exam.stats")
-summary = stats["summary"]
-expect(summary["examCount"] == 1 and summary["gradedCount"] == 2, "统计：1 张试卷 2 份已判分")
-expect(summary["passRate"] == 50.0, "统计：通过率 50%")
-status, qstats = action("question.stats")
-expect(len(qstats["questions"]) == 9, "题目统计覆盖全部 9 题")
-answered_twice = [q for q in qstats["questions"] if q["answered"] == 2]
-expect(len(answered_twice) == 6, "试卷内 6 题各作答 2 次，未入卷题目作答 0 次")
-expect(all(q["accuracy"] == 50.0 for q in answered_twice), "每道入卷题正确率 50%（一次错一次对）")
+    # 11) 提交错误答案：0 分且不通过；重复提交幂等
+    status, result = action("exam.submit", {"attemptId": attempt1, "answers": {}}, alice)
+    expect(status == 200 and result["score"] == 0 and result["passed"] is False and result["correctCount"] == 0,
+           "空答案判 0 分且不通过")
+    expect(len(result["detail"]) == 6 and all(not d["correct"] for d in result["detail"]), "判分明细覆盖全部题目")
+    status, replay = action("exam.submit", {"attemptId": attempt1, "answers": {}}, alice)
+    expect(replay["score"] == 0, "重复提交已判分答卷幂等返回原结果")
+    s, _ = action("exam.result", {"attemptId": attempt1}, bob)
+    expect(s == 400, "bob 无权查看 alice 的答卷结果")
 
-# 13) 治理：CRUD 读取隐藏敏感答案；关系端点可用
-status, crud_questions = call("GET", "/api/t_question")
-expect(status == 200 and len(crud_questions) == 9, "自动 CRUD GET /api/t_question 可用")
-expect(all("answer" not in q for q in crud_questions), "CRUD 默认隐藏敏感字段 answer")
-status, relations = call("GET", f"/api/t_exam/{exam_id}/attempts")
-expect(status == 200 and len(relations) == 2, "一对多关系端点返回该试卷 2 份答卷")
+    # 12) 提交正确答案：满分通过
+    status, start2 = action("exam.start", {"examId": exam_id}, alice)
+    attempt2 = start2["attemptId"]
+    expect(attempt2 != attempt1, "重新开始生成新答卷")
+    answer_by_id = {q["id"]: q["answer"] for q in questions}
+    answer_by_id[multi_id] = "ABD"
+    answers = {str(q["id"]): answer_by_id[q["id"]] for q in start2["questions"]}
+    status, full = action("exam.submit", {"attemptId": attempt2, "answers": answers}, alice)
+    expect(full["score"] == exam["total_score"] and full["passed"] is True and full["correctCount"] == 6,
+           "全对得满分并通过")
+    expect(all(d["correct"] for d in full["detail"]), "满分答卷明细全部正确")
 
-# 14) 关闭试卷后不可再开始
-status, _ = action("exam.close", {"id": exam_id})
-expect(status == 200, "关闭试卷成功")
-status, _ = action("exam.start", {"examId": exam_id})
-expect(status == 400, "已关闭试卷不可再开始答题")
+    # 13) 查看结果 & 我的答卷
+    status, res = action("exam.result", {"attemptId": attempt2}, alice)
+    expect(status == 200 and res["score"] == full["score"], "查询已判分答卷详情")
+    status, mine = action("exam.myAttempts", {}, alice)
+    expect(len(mine["attempts"]) == 2, "我的答题记录包含 2 次作答")
 
-print("ALL_CHECKS_PASSED")
+    # 14) 统计（教职）
+    status, stats = action("exam.stats", {}, teacher)
+    summary = stats["summary"]
+    expect(status == 200 and summary["examCount"] == 2 and summary["gradedCount"] == 2,
+           "统计：2 张试卷（含草稿）2 份已判分")
+    expect(summary["passRate"] == 50.0, "统计：通过率 50%")
+    status, qstats = action("question.stats", {}, teacher)
+    expect(len(qstats["questions"]) == 9, "题目统计覆盖全部 9 题")
+    answered_twice = [q for q in qstats["questions"] if q["answered"] == 2]
+    expect(len(answered_twice) == 6, "试卷内 6 题各作答 2 次，未入卷题目作答 0 次")
+    expect(all(q["accuracy"] == 50.0 for q in answered_twice), "每道入卷题正确率 50%（一次错一次对）")
+
+    # 15) 治理：列级敏感字段（助教 data:all 无 columns:all 看不到答案）；自动 CRUD 与关系端点
+    s, asl = login("assistant", "proctor-pass-2027")
+    expect(s == 200 and "assistant" in asl.get("roles", []), "助教 PBKDF2 登录成功")
+    assistant = asl["token"]
+    s, abank = action("question.list", {}, assistant)
+    expect(s == 200 and abank["total"] == 9 and all("answer" not in q for q in abank["questions"]),
+           "助教无 columns:all 看不到题库敏感答案（列级权限分层）")
+    s, tbank = action("question.list", {}, teacher)
+    expect(all("answer" in q for q in tbank["questions"]), "教师具备 columns:all 可见题库答案")
+    status, crud_questions = call("GET", "/api/t_question", token=assistant)
+    expect(status == 200 and len(crud_questions) == 9, "自动 CRUD GET /api/t_question 可用")
+    expect(all("answer" not in q for q in crud_questions), "CRUD 默认隐藏敏感字段 answer（无 columns:all）")
+    status, relations = call("GET", "/api/t_exam/%d/attempts" % exam_id, token=teacher)
+    expect(status == 200 and len(relations) == 3, "一对多关系端点返回该试卷 3 份答卷（alice 2 + bob 进行中 1）")
+
+    # 16) 关闭试卷后不可再开始
+    status, _ = action("exam.close", {"id": exam_id}, teacher)
+    expect(status == 200, "关闭试卷成功")
+    status, _ = action("exam.start", {"examId": exam_id}, alice)
+    expect(status == 400, "已关闭试卷不可再开始答题")
+    s, _ = action("exam.close", {"id": exam_id}, alice)
+    expect(s == 400, "学生不可关闭试卷")
+
+    # 17) 多租户隔离：t2 独立题库/试卷与答卷，跨租户拒绝
+    s, t2 = login("t2admin", "t2admin-pass-2027")
+    expect(s == 200 and t2.get("tenantId") == "t2", "第二租户 t2 管理员登录成功")
+    t2admin = t2["token"]
+    s, t2seed = action("quiz.seedDemo", {}, t2admin)
+    expect(s == 200 and t2seed["seeded"] == 8, "t2 租户独立种子 8 题")
+    s, t2bank = action("question.list", {}, t2admin)
+    expect(s == 200 and t2bank["total"] == 8, "t2 题库仅本租户 8 题")
+    s, t2_exam = action("exam.create", {
+        "title": "t2 租户试卷", "questionIds": [t2bank["questions"][0]["id"]],
+        "durationMinutes": 10, "publish": True}, t2admin)
+    expect(s == 200 and t2_exam["status"] == "PUBLISHED", "t2 创建并发布试卷")
+    s, t2student = login("t2student", "t2student-pass-2027")
+    t2s = t2student["token"]
+    s, t2_list = action("exam.list", {}, t2s)
+    expect(s == 200 and t2_list["total"] == 1 and t2_list["exams"][0]["id"] == t2_exam["id"],
+           "t2 学生可见本租户已发布试卷")
+    s, _ = action("exam.start", {"examId": exam_id}, t2s)
+    expect(s == 400, "t2 学生无法开始 t1 租户试卷（租户隔离）")
+    s, _ = action("exam.start", {"examId": t2_exam["id"]}, alice)
+    expect(s == 400, "t1 学生无法开始 t2 租户试卷（租户隔离）")
+    s, t2_start = action("exam.start", {"examId": t2_exam["id"]}, t2s)
+    expect(s == 200 and len(t2_start["questions"]) == 1, "t2 学生本地租户开始答题成功")
+
+    print()
+    print("TOTAL: %d/%d passed, %d failed" % (COUNT - FAILED, COUNT, FAILED))
+    if FAILED:
+        raise SystemExit(1)
+    print("ALL_CHECKS_PASSED")
+
+
+if __name__ == "__main__":
+    main()

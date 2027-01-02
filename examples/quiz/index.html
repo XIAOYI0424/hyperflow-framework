@@ -84,8 +84,12 @@
     <div class="sub">题库管理 · 组卷发布 · 限时答题 · 自动判分 · 成绩统计（模型声明 + 纯业务动作驱动）</div>
   </div>
   <div class="token-box">
-    <input id="tokenInput" type="password" placeholder="访问令牌（可选）" />
-    <button class="ghost" onclick="saveToken()">保存令牌</button>
+    <input id="loginUser" placeholder="用户名" style="width:120px" />
+    <input id="loginPass" type="password" placeholder="口令" style="width:130px" />
+    <button class="ghost" onclick="doLogin()">登录</button>
+    <button class="ghost" onclick="logout()">退出</button>
+    <input id="tokenInput" type="password" placeholder="访问令牌（可选）" style="display:none" />
+    <span id="whoBadge" class="badge">未登录</span>
     <span id="connBadge" class="badge">检测中…</span>
   </div>
 </header>
@@ -172,6 +176,8 @@ let state = {
   attempt: null,
   timer: null,
   lastResult: null,
+  roles: [],
+  userId: '',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -191,6 +197,49 @@ function saveToken() {
   toast('令牌已保存');
   checkConn();
   refreshAll();
+}
+
+function isStaff() {
+  return state.roles.some(r => r === 'admin' || r === 'teacher');
+}
+
+async function doLogin() {
+  const u = $('loginUser').value.trim();
+  const pw = $('loginPass').value;
+  if (!u || !pw) return toast('请输入用户名与口令', true);
+  try {
+    const res = await fetch('/auth/login', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({username: u, password: pw})});
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+    localStorage.setItem(tokenKey, data.token);
+    localStorage.setItem('hf_quiz_roles', JSON.stringify(data.roles || []));
+    localStorage.setItem('hf_quiz_user', data.userId || u);
+    state.roles = data.roles || [];
+    state.userId = data.userId || u;
+    toast('欢迎，' + state.userId);
+    applyRole();
+    refreshAll();
+  } catch (e) { toast(e.message || String(e), true); }
+}
+
+function logout() {
+  localStorage.removeItem(tokenKey);
+  localStorage.removeItem('hf_quiz_roles');
+  localStorage.removeItem('hf_quiz_user');
+  state.roles = []; state.userId = '';
+  applyRole();
+  toast('已退出');
+}
+
+function applyRole() {
+  const staff = isStaff();
+  $('whoBadge').textContent = state.userId ? (state.userId + (staff ? '（教职）' : '（学生）')) : '未登录';
+  document.querySelector('.tab[data-tab="bank"]').classList.toggle('hidden', !staff);
+  document.querySelector('.tab[data-tab="exams"]').classList.toggle('hidden', !staff);
+  document.querySelector('.card #seedDemoBtn') && document.querySelector('.card #seedDemoBtn').classList.toggle('hidden', !staff);
+  ['bank', 'exams'].forEach(t => { const b = document.querySelector('.tab[data-tab="' + t + '"]'); if (b) b.disabled = !staff; });
+  if (!staff && (state.tab === 'bank' || state.tab === 'exams')) switchTab('room');
 }
 
 async function api(path, opts = {}) {
@@ -361,8 +410,11 @@ async function doImport() {
 // ---------------------------------------------------------------- 试卷
 async function loadExams() {
   try {
-    const res = await api('/api/t_exam');
-    state.exams = Array.isArray(res) ? res : [];
+    const res = await action('exam.list', {});
+    state.exams = (res.exams || []).map(e => ({
+      id: e.id, title: e.title, description: e.description, status: e.status,
+      question_count: e.questionCount, total_score: e.totalScore, pass_score: e.passScore,
+      duration_minutes: e.durationMinutes}));
     renderExams();
   } catch (e) { $('examList').innerHTML = '<div class="card muted">' + esc(e.message) + '</div>'; }
 }
@@ -446,12 +498,12 @@ async function submitExamCreate() {
 // ---------------------------------------------------------------- 答题
 async function loadRoom() {
   try {
-    const res = await api('/api/t_exam');
-    const published = (Array.isArray(res) ? res : []).filter(e => e.status === 'PUBLISHED');
+    const res = await action('exam.list', {});
+    const published = (res.exams || []).filter(e => e.status === 'PUBLISHED');
     $('roomExamList').innerHTML = published.length ? published.map(e =>
       '<div class="card" style="box-shadow:none"><div class="row between"><strong>' + esc(e.title) + '</strong><span class="badge ok">已发布</span></div>'
       + '<div class="muted" style="margin:6px 0">' + esc(e.description || '') + '</div>'
-      + '<div class="muted">' + e.question_count + ' 题 · 总分 ' + e.total_score + ' · 及格 ' + e.pass_score + ' · ' + e.duration_minutes + ' 分钟</div>'
+      + '<div class="muted">' + e.questionCount + ' 题 · 总分 ' + e.totalScore + ' · 及格 ' + e.passScore + ' · ' + e.durationMinutes + ' 分钟</div>'
       + '<div class="row" style="margin-top:10px"><button onclick="startFromExam(' + e.id + ')">开始答题</button></div></div>').join('')
       : '<div class="muted">暂无已发布的试卷，请先到「试卷管理」创建并发布。</div>';
   } catch (e) { $('roomExamList').innerHTML = '<div class="muted">' + esc(e.message) + '</div>'; }
@@ -593,9 +645,21 @@ function backToRoom() {
 // ---------------------------------------------------------------- 统计
 async function loadStats() {
   try {
-    const [s, mine, qs] = await Promise.all([
-      action('exam.stats', {}), action('exam.myAttempts', {}), action('question.stats', {})
-    ]);
+    const staff = isStaff();
+    const mine = await action('exam.myAttempts', {});
+    $('myAttempts').innerHTML = table(['试卷', '状态', '得分', '结果', '用时(秒)', '操作'],
+      (mine.attempts || []).map(a => [esc(a.examTitle), esc(a.status), a.score + '/' + a.totalScore,
+        a.passed ? '<span class="badge ok">通过</span>' : '<span class="badge bad">未通过</span>',
+        a.durationSec == null ? '-' : a.durationSec,
+        a.status === 'GRADED' ? '<button class="ghost small" onclick="viewResult(' + a.attemptId + ')">查看详情</button>' : '-']));
+    if (!staff) {
+      $('statsSummary').textContent = '学生视图：仅显示我的答题记录';
+      $('statCards').innerHTML = '';
+      $('examStatTable').innerHTML = '<div class="muted">仅教职可查看全站统计</div>';
+      $('questionStats').innerHTML = '<div class="muted">仅教职可查看题目正确率分析</div>';
+      return;
+    }
+    const [s, qs] = await Promise.all([action('exam.stats', {}), action('question.stats', {})]);
     const sum = s.summary || {};
     $('statsSummary').textContent = '共 ' + (sum.examCount || 0) + ' 张试卷，' + (sum.gradedCount || 0) + ' 份已判分答卷';
     $('statCards').innerHTML = [
@@ -606,11 +670,6 @@ async function loadStats() {
     ].map(([lbl, num]) => '<div class="stat"><div class="num">' + esc(num) + '</div><div class="lbl">' + esc(lbl) + '</div></div>').join('');
     $('examStatTable').innerHTML = table(['试卷', '状态', '答题数', '平均分', '通过率'],
       (s.exams || []).map(e => [esc(e.title), esc(e.status), e.attempts, e.avgScore, e.passRate + '%']));
-    $('myAttempts').innerHTML = table(['试卷', '状态', '得分', '结果', '用时(秒)', '操作'],
-      (mine.attempts || []).map(a => [esc(a.examTitle), esc(a.status), a.score + '/' + a.totalScore,
-        a.passed ? '<span class="badge ok">通过</span>' : '<span class="badge bad">未通过</span>',
-        a.durationSec == null ? '-' : a.durationSec,
-        a.status === 'GRADED' ? '<button class="ghost small" onclick="viewResult(' + a.attemptId + ')">查看详情</button>' : '-']));
     $('questionStats').innerHTML = table(['题目', '分类', '作答次数', '答对次数', '正确率'],
       (qs.questions || []).map(q => ['#' + q.questionId + ' ' + esc(q.stem), esc(q.category), q.answered, q.correct, q.accuracy + '%']));
   } catch (e) { $('statCards').innerHTML = '<div class="card muted">' + esc(e.message) + '</div>'; }
@@ -638,8 +697,11 @@ $('modalMask').addEventListener('click', e => { if (e.target === $('modalMask'))
 
 (async function init() {
   $('tokenInput').value = localStorage.getItem(tokenKey) || '';
+  try { state.roles = JSON.parse(localStorage.getItem('hf_quiz_roles') || '[]'); } catch (e) { state.roles = []; }
+  state.userId = localStorage.getItem('hf_quiz_user') || '';
+  applyRole();
   await checkConn();
-  switchTab('bank');
+  switchTab(state.roles.some(r => r === 'admin' || r === 'teacher') ? 'bank' : 'room');
 })();
 </script>
 </body>

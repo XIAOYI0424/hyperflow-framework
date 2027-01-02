@@ -1,0 +1,91 @@
+{
+  "users": [
+    {
+      "token": "quiz-admin-token",
+      "userId": "admin",
+      "tenantId": "t1",
+      "roles": [
+        "admin"
+      ],
+      "permissions": [
+        "data:all",
+        "columns:all"
+      ],
+      "passwordHash": "pbkdf2-sha256:120000:CBgVsmgFH2GeJnDJuq3GdA==:QQ64MzUdJgKkFEsmcQVg9yPFwGldg+jxCGmE/HyVukU="
+    },
+    {
+      "token": "quiz-teacher-token",
+      "userId": "teacher",
+      "tenantId": "t1",
+      "roles": [
+        "teacher"
+      ],
+      "permissions": [
+        "data:all",
+        "columns:all"
+      ],
+      "passwordHash": "pbkdf2-sha256:120000:n0yexC+VaHe43mzONCT/8w==:yqbXvrON6hvZO11y/DK4VtkDJYB3GthOFh8FuY1llR8="
+    },
+    {
+      "token": "quiz-alice-token",
+      "userId": "alice",
+      "tenantId": "t1",
+      "roles": [
+        "student"
+      ],
+      "permissions": [
+        "data:self"
+      ],
+      "passwordHash": "pbkdf2-sha256:120000:BoOQH+ANdP7s7hsANMMlbQ==:0o5IoCiVyktfntKNqH2QTIqSqPUC7H5IJj3ycCseDsY="
+    },
+    {
+      "token": "quiz-bob-token",
+      "userId": "bob",
+      "tenantId": "t1",
+      "roles": [
+        "student"
+      ],
+      "permissions": [
+        "data:self"
+      ],
+      "passwordHash": "pbkdf2-sha256:120000:33xgacAr6n/ptMoh4mWMrQ==:QW9sqZpGGhH0Bp2n4dFmelXZeDesEoSYzqcKHzckL1I="
+    },
+    {
+      "token": "quiz-t2admin-token",
+      "userId": "t2admin",
+      "tenantId": "t2",
+      "roles": [
+        "admin"
+      ],
+      "permissions": [
+        "data:all",
+        "columns:all"
+      ],
+      "passwordHash": "pbkdf2-sha256:120000:ERgaUSGBiS3/wmhDFDuFeA==:O3VZpjMxEkFZsa3WARMNzIdqPwEzl6MBNi6BRrDK48M="
+    },
+    {
+      "token": "quiz-t2student-token",
+      "userId": "t2student",
+      "tenantId": "t2",
+      "roles": [
+        "student"
+      ],
+      "permissions": [
+        "data:self"
+      ],
+      "passwordHash": "pbkdf2-sha256:120000:PWza7TEvVK3L62Uyab7JbQ==:Eq8mQopnMZQ8Mu/KDOxNhWU11vZ5GOROLG/ssTLpoI0="
+    },
+    {
+      "token": "quiz-assistant-token",
+      "userId": "assistant",
+      "tenantId": "t1",
+      "roles": [
+        "assistant"
+      ],
+      "permissions": [
+        "data:all"
+      ],
+      "passwordHash": "pbkdf2-sha256:120000:Cj0TGg23azKBrIBXN5x9oQ==:TW3PeRWNFOzqMaPDxaPUyAoPWWDlnjtmaJ7ouqcpzaE="
+    }
+  ]
+}
