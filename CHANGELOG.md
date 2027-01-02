@@ -399,6 +399,11 @@
 - **阶段 AP**：新增 `scripts/ClusterReplicaDrill.java` 单机多副本集群形态验收——共享 HSQLDB 文件库双副本：读写可见、跨副本 CAS、并发写 101 条、ORDER BY 数值序下推、副本故障存活，**8/8 通过**。
 - 测试：默认 255 项不变；生产 Profile 278→**279 项**（新增 `TypedJdbcQueryPushdownTest`）。详见 [`逻辑文档/20270101_第五轮评估_ORDER下推与多副本形态.md`](逻辑文档/20270101_第五轮评估_ORDER下推与多副本形态.md)。
 
+## 文档 · 测试发现问题清单（2027-01-02）
+
+- 新增 `逻辑文档/20270102_测试发现问题清单.md`：按「电商案例 8 项 / 框架内核 11 项 / 实机部署 5 项 / 待改进 4 项」归档测试中实际暴露的问题，逐项记录现象、根因、修复提交与回归保障；与权威不足清单分工（本文=已发现并处理，不足清单=尚未补齐的能力）。
+- `INDEX.md` 同步收录。
+
 ## 示例 · 网络电商系统与不足清单收敛（2027-01-02）
 
 - 新增 `examples/ecommerce/`：基于框架最新能力的 B2C 电商完整案例——`models.json`（Product/CartItem/Order/OrderItem 四模型，金额用分 LONG，声明式规则/唯一约束/敏感成本价/一对多关系/行级权限）、`users.json`（admin/alice/bob PBKDF2 动态身份）、`EcommerceApp.java`（23 个业务动作：商品/购物车/订单/管理统计）、`index.html`（登录 + 四页签单文件 Web UI）。
