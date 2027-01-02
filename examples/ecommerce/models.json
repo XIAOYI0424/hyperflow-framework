@@ -1,0 +1,103 @@
+{
+  "models": [
+    {
+      "name": "Product",
+      "version": 1,
+      "tenantScoped": true,
+      "dataPermField": "owner_user_id",
+      "cacheTtlSec": 0,
+      "fields": [
+        {"name": "id", "type": "LONG", "primaryKey": true},
+        {"name": "tenant_id", "type": "STRING", "required": true},
+        {"name": "owner_user_id", "type": "STRING", "required": true},
+        {"name": "sku", "type": "STRING", "required": true, "unique": true, "label": "SKU"},
+        {"name": "name", "type": "STRING", "required": true, "label": "商品名称"},
+        {"name": "category", "type": "STRING", "required": true, "label": "分类"},
+        {"name": "price_cents", "type": "LONG", "required": true, "label": "售价(分)"},
+        {"name": "cost_price_cents", "type": "LONG", "nullable": true, "sensitive": true, "label": "成本价(分)"},
+        {"name": "stock", "type": "LONG", "required": true, "label": "库存"},
+        {"name": "status", "type": "STRING", "required": true, "label": "状态"},
+        {"name": "description", "type": "STRING", "nullable": true, "label": "描述"},
+        {"name": "created_at", "type": "LONG", "required": true, "label": "创建时间"}
+      ],
+      "rules": [
+        {"field": "category", "enum": ["DIGITAL", "BOOK", "HOME", "CLOTHING", "FOOD"]},
+        {"field": "status", "enum": ["ACTIVE", "OFF_SHELF"]},
+        {"field": "price_cents", "min": 1, "max": 100000000},
+        {"field": "stock", "min": 0, "max": 1000000},
+        {"field": "sku", "minLength": 2, "maxLength": 40},
+        {"field": "name", "minLength": 2, "maxLength": 120}
+      ]
+    },
+    {
+      "name": "CartItem",
+      "version": 1,
+      "tenantScoped": true,
+      "dataPermField": "user_id",
+      "cacheTtlSec": 0,
+      "fields": [
+        {"name": "id", "type": "LONG", "primaryKey": true},
+        {"name": "tenant_id", "type": "STRING", "required": true},
+        {"name": "user_id", "type": "STRING", "required": true, "label": "购物车所有者"},
+        {"name": "product_id", "type": "LONG", "required": true, "indexed": true, "label": "商品ID"},
+        {"name": "quantity", "type": "LONG", "required": true, "label": "数量"},
+        {"name": "created_at", "type": "LONG", "required": true, "label": "加入时间"}
+      ],
+      "rules": [
+        {"field": "quantity", "min": 1, "max": 99}
+      ]
+    },
+    {
+      "name": "Order",
+      "version": 1,
+      "tenantScoped": true,
+      "dataPermField": "user_id",
+      "cacheTtlSec": 0,
+      "fields": [
+        {"name": "id", "type": "LONG", "primaryKey": true},
+        {"name": "tenant_id", "type": "STRING", "required": true},
+        {"name": "user_id", "type": "STRING", "required": true, "label": "下单人"},
+        {"name": "order_no", "type": "STRING", "required": true, "unique": true, "label": "订单号"},
+        {"name": "status", "type": "STRING", "required": true, "label": "订单状态"},
+        {"name": "product_count", "type": "LONG", "required": true, "label": "商品件数"},
+        {"name": "total_cents", "type": "LONG", "required": true, "label": "订单总额(分)"},
+        {"name": "address", "type": "STRING", "required": true, "label": "收货地址"},
+        {"name": "created_at", "type": "LONG", "required": true, "label": "下单时间"},
+        {"name": "paid_at", "type": "LONG", "nullable": true, "label": "支付时间"},
+        {"name": "closed_at", "type": "LONG", "nullable": true, "label": "关闭时间"}
+      ],
+      "rules": [
+        {"field": "status", "enum": ["CREATED", "PAID", "SHIPPED", "COMPLETED", "CANCELLED"]},
+        {"field": "total_cents", "min": 1},
+        {"field": "product_count", "min": 1},
+        {"field": "address", "minLength": 2, "maxLength": 200}
+      ],
+      "relations": [
+        {"name": "items", "childModel": "OrderItem", "childForeignKey": "order_id"}
+      ]
+    },
+    {
+      "name": "OrderItem",
+      "version": 1,
+      "tenantScoped": true,
+      "dataPermField": "user_id",
+      "cacheTtlSec": 0,
+      "fields": [
+        {"name": "id", "type": "LONG", "primaryKey": true},
+        {"name": "tenant_id", "type": "STRING", "required": true},
+        {"name": "user_id", "type": "STRING", "required": true, "label": "下单人"},
+        {"name": "order_id", "type": "LONG", "required": true, "indexed": true, "label": "订单ID"},
+        {"name": "product_id", "type": "LONG", "required": true, "label": "商品ID"},
+        {"name": "product_name", "type": "STRING", "required": true, "label": "商品快照名"},
+        {"name": "quantity", "type": "LONG", "required": true, "label": "购买数量"},
+        {"name": "unit_price_cents", "type": "LONG", "required": true, "label": "成交单价(分)"},
+        {"name": "subtotal_cents", "type": "LONG", "required": true, "label": "小计(分)"}
+      ],
+      "rules": [
+        {"field": "quantity", "min": 1, "max": 99},
+        {"field": "unit_price_cents", "min": 1},
+        {"field": "subtotal_cents", "min": 1}
+      ]
+    }
+  ]
+}

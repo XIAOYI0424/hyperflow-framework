@@ -399,6 +399,13 @@
 - **阶段 AP**：新增 `scripts/ClusterReplicaDrill.java` 单机多副本集群形态验收——共享 HSQLDB 文件库双副本：读写可见、跨副本 CAS、并发写 101 条、ORDER BY 数值序下推、副本故障存活，**8/8 通过**。
 - 测试：默认 255 项不变；生产 Profile 278→**279 项**（新增 `TypedJdbcQueryPushdownTest`）。详见 [`逻辑文档/20270101_第五轮评估_ORDER下推与多副本形态.md`](逻辑文档/20270101_第五轮评估_ORDER下推与多副本形态.md)。
 
+## 示例 · 网络电商系统与不足清单收敛（2027-01-02）
+
+- 新增 `examples/ecommerce/`：基于框架最新能力的 B2C 电商完整案例——`models.json`（Product/CartItem/Order/OrderItem 四模型，金额用分 LONG，声明式规则/唯一约束/敏感成本价/一对多关系/行级权限）、`users.json`（admin/alice/bob PBKDF2 动态身份）、`EcommerceApp.java`（23 个业务动作：商品/购物车/订单/管理统计）、`index.html`（登录 + 四页签单文件 Web UI）。
+- 演示框架能力：`BusinessGateway` 受治理查询与声明式规则复用、`SequencerPort` 持久化主键、`RecordStorePort.batch` 原子结算、`casUpdate` 库存扣减与失败补偿（Saga 式）、`FileUserDirectory` PBKDF2 登录与登录审计、结构化错误响应。
+- 新增端到端冒烟 `smoke-test.sh` + `smoke_check.py`：**53 项断言**全通过（`ECOMMERCE_SMOKE_OK`）。
+- 文档整理：新增权威 `逻辑文档/20270102_不足清单与后续路线.md`（已销项归档 + 当前 P0/P1/P2 剩余项），综合评价与 INDEX 同步；README 增加电商案例入口。
+
 ## 补齐 AS~AU · 原子语义透传、身份运营面与传输安全（2027-01-02）
 
 - **阶段 AS**：`TypedJdbcRecordStore` / `TypedJdbcCatalogStore` 实现批量原子写（跨模型单连接事务，全部成功或全部不生效；预检未知模型 fail-closed；版本表随事务回滚），AK 语义完整透传到类型化列存储。

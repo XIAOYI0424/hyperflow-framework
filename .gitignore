@@ -29,6 +29,7 @@ logs/
 # Build artifacts & runtime data
 dist/
 data/
+examples/*/classes/
 
 # WorkBuddy project data (not part of framework sources)
 .workbuddy-ai/

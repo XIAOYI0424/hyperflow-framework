@@ -1,0 +1,28 @@
+{
+  "users": [
+    {
+      "token": "ec-admin-token",
+      "userId": "admin",
+      "tenantId": "t1",
+      "roles": ["admin"],
+      "permissions": ["data:all", "columns:all"],
+      "passwordHash": "pbkdf2-sha256:120000:CBgVsmgFH2GeJnDJuq3GdA==:QQ64MzUdJgKkFEsmcQVg9yPFwGldg+jxCGmE/HyVukU="
+    },
+    {
+      "token": "ec-alice-token",
+      "userId": "alice",
+      "tenantId": "t1",
+      "roles": ["buyer"],
+      "permissions": ["data:self"],
+      "passwordHash": "pbkdf2-sha256:120000:JlW4Jq3XyB46gCwp7GRbig==:/6AgIqW6+7Wodo3oDKJFVGz38myxXXg/SEhdwFHM89k="
+    },
+    {
+      "token": "ec-bob-token",
+      "userId": "bob",
+      "tenantId": "t1",
+      "roles": ["buyer"],
+      "permissions": ["data:self"],
+      "passwordHash": "pbkdf2-sha256:120000:veABeb9f2yYiS2iGXgr38Q==:PcQwRa1ybf8PqCPms4TYtSiQQuPLtkUBqG3qCtc457A="
+    }
+  ]
+}
