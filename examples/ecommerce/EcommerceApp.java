@@ -49,7 +49,8 @@ public final class EcommerceApp {
         Path dataDir = args.length > 3 ? Path.of(args[3]) : Path.of("data/ecommerce");
         Path usersFile = args.length > 4 ? Path.of(args[4]) : defaultPath("users.json", "examples/ecommerce/users.json");
 
-        RecordStorePort store = new FileRecordStore(dataDir);
+        RecordStorePort store = new io.github.xiaoyi0424.hyperflow.adapters.store.InstrumentedRecordStore(
+                new FileRecordStore(dataDir));
         FileUserDirectory users = FileUserDirectory.load(usersFile);
         ShopService shop = new ShopService(store);
 

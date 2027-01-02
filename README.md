@@ -168,7 +168,7 @@ mvn archetype:generate \
 |---|---|---|
 | [`examples/quickstart`](examples/quickstart) | 最小可运行骨架（模型 + 业务动作） | — |
 | [`examples/quiz`](examples/quiz/README.md) | 在线答题系统：题库/组卷/限时答题/自动判分/统计 | 27 项冒烟 |
-| [`examples/ecommerce`](examples/ecommerce/README.md) | 网络电商系统：商品/购物车/下单/支付履约/评价/优惠券/地址/退款 | 87 项业务冒烟 + 54 项框架能力全景 + 高并发压测 |
+| [`examples/ecommerce`](examples/ecommerce/README.md) | 网络电商系统：商品/购物车/下单/支付履约/评价/优惠券/地址/退款/多租户/运营角色/超时关单/分页/物流 | 115 项业务冒烟 + 59 项框架全景 + 高并发压测 + 24 项生产运维 + 重启持久化 |
 
 电商示例一键验收（三套件各在干净实例上运行，互不污染）：
 

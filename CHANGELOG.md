@@ -437,3 +437,10 @@
 - 阶段 AW：新增 `framework_check.py`（54 项 / 8 大框架能力组，支持 --json）与 `concurrency_check.py`（多买家并发抢购）；`smoke_check.py` 53→87 项；`smoke-test.sh` 一键按干净实例依次运行三套件（独立数据目录 + 用户文件副本，互不污染）。
 - 修复测试暴露的真实并发超卖缺陷 C1：`deductStock`/`restoreStock` 改为「先读版本、再读记录、最后 CAS」，24 抢 8 / 40 抢 12 均无超卖；加固 C2（用户文件副本 + http.client 直连绕开本地代理）。
 - 详见 [`逻辑文档/20270102_电商功能补全与框架全景测试.md`](逻辑文档/20270102_电商功能补全与框架全景测试.md)。
+
+## 电商生产化增强（2027-01-02 · 阶段 AV~AX）
+
+- **阶段 AV · 多租户与运营角色**：`users.json` 扩至 6 用户（新增 `ops` 运营角色 `data:all` 无 `columns:all`、第二租户 `t2admin`/`t2buyer`）；成本价/联系电话改由列级 `columns:all` 决定可见；冒烟补多租户隔离与运营角色断言（101 项）。
+- **阶段 AW · 订单生命周期生产化**：`Order` 增 `tracking_no` 物流单号；`order.ship` 支持 `trackingNo`；新增 `order.closeExpired` 超时未支付自动关单释放库存（`maxAgeSeconds` 默认 1800）；`order.myOrders` 支持 `status` 筛选与 `pageNo/pageSize` 分页；框架验收补幂等重放组（X-Request-Id 重复下单/重复支付不重复扣库存，59 项）。
+- **阶段 AX · 生产运维与重启持久化**：新增 `production_check.py`（登录失败限流 429 + 审计、用户管控增删改密生命周期、并发重复支付幂等、`/metrics` 存储指标段，24 项）；`smoke-test.sh` 扩为 5 组（新增 `production` 与 `restart` 两段式重启持久化校验 9 项：商品/订单/库存/动态用户持久化 + 序列器不回退）；修复电商 `ShopService` 直接持有未包装存储导致动作链路无存储监控的接线缺口（统一 `InstrumentedRecordStore`）。
+- 实测：115 业务 + 59 框架 + 24 并发 + 24 生产运维 + 9 重启持久化全部通过（`ECOMMERCE_ALL_SUITES_OK`）。详见 [`逻辑文档/20270102_电商生产化增强_阶段AV至AX.md`](逻辑文档/20270102_电商生产化增强_阶段AV至AX.md)。
