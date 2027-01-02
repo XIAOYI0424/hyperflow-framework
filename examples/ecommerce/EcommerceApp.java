@@ -78,6 +78,19 @@ public final class EcommerceApp {
                 .withAction("order.detail", shop::orderDetail)
                 .withAction("order.myOrders", shop::myOrders)
                 .withAction("order.stats", shop::orderStats)
+                .withAction("review.create", shop::reviewCreate)
+                .withAction("review.list", shop::reviewList)
+                .withAction("review.stats", shop::reviewStats)
+                .withAction("coupon.create", shop::couponCreate)
+                .withAction("coupon.list", shop::couponList)
+                .withAction("coupon.redeem", shop::couponRedeem)
+                .withAction("address.add", shop::addressAdd)
+                .withAction("address.list", shop::addressList)
+                .withAction("address.setDefault", shop::addressSetDefault)
+                .withAction("address.remove", shop::addressRemove)
+                .withAction("refund.apply", shop::refundApply)
+                .withAction("refund.list", shop::refundList)
+                .withAction("refund.decide", shop::refundDecide)
                 .withStaticSite("/shop/", uiDir)
                 .start(port);
 
@@ -101,6 +114,10 @@ public final class EcommerceApp {
         static final String C = "t_cart_item";
         static final String O = "t_order";
         static final String I = "t_order_item";
+        static final String R = "t_review";
+        static final String PN = "t_coupon";
+        static final String A = "t_address";
+        static final String RF = "t_refund";
         static final Set<String> CATEGORIES = Set.of("DIGITAL", "BOOK", "HOME", "CLOTHING", "FOOD");
 
         private final RecordStorePort store;
@@ -108,6 +125,10 @@ public final class EcommerceApp {
         private final AtomicLong cartSeq;
         private final AtomicLong orderSeq;
         private final AtomicLong orderItemSeq;
+        private final AtomicLong reviewSeq;
+        private final AtomicLong couponSeq;
+        private final AtomicLong addressSeq;
+        private final AtomicLong refundSeq;
         private volatile BusinessGateway gateway;
         private volatile SequencerPort sequencer;
 
@@ -117,6 +138,10 @@ public final class EcommerceApp {
             this.cartSeq = new AtomicLong(maxId(store, C));
             this.orderSeq = new AtomicLong(maxId(store, O));
             this.orderItemSeq = new AtomicLong(maxId(store, I));
+            this.reviewSeq = new AtomicLong(maxId(store, R));
+            this.couponSeq = new AtomicLong(maxId(store, PN));
+            this.addressSeq = new AtomicLong(maxId(store, A));
+            this.refundSeq = new AtomicLong(maxId(store, RF));
         }
 
         public void bind(BusinessGateway gateway, SequencerPort sequencer) {
@@ -126,6 +151,10 @@ public final class EcommerceApp {
             advanceSequence(sequencer, "ec.cart", maxId(store, C));
             advanceSequence(sequencer, "ec.order", maxId(store, O));
             advanceSequence(sequencer, "ec.orderItem", maxId(store, I));
+            advanceSequence(sequencer, "ec.review", maxId(store, R));
+            advanceSequence(sequencer, "ec.coupon", maxId(store, PN));
+            advanceSequence(sequencer, "ec.address", maxId(store, A));
+            advanceSequence(sequencer, "ec.refund", maxId(store, RF));
         }
 
         private static void advanceSequence(SequencerPort seq, String name, long maxExistingId) {
@@ -144,6 +173,10 @@ public final class EcommerceApp {
                 case "ec.cart" -> cartSeq.incrementAndGet();
                 case "ec.order" -> orderSeq.incrementAndGet();
                 case "ec.orderItem" -> orderItemSeq.incrementAndGet();
+                case "ec.review" -> reviewSeq.incrementAndGet();
+                case "ec.coupon" -> couponSeq.incrementAndGet();
+                case "ec.address" -> addressSeq.incrementAndGet();
+                case "ec.refund" -> refundSeq.incrementAndGet();
                 default -> throw new IllegalArgumentException("Unknown sequence: " + sequenceName);
             };
         }
@@ -438,8 +471,14 @@ public final class EcommerceApp {
 
         public Map<String, Object> createOrder(JsonCommand cmd, BizContext ctx) {
             String address = cmd.string("address");
+            long addressId = asLong(cmd.body().get("addressId"));
+            if ((address == null || address.isBlank()) && addressId > 0) {
+                Map<String, Object> addr = requireOwned(A, addressId, ctx);
+                address = String.valueOf(addr.get("detail"));
+            }
             if (address == null || address.isBlank()) {
-                address = "演示收货地址（默认）";
+                Map<String, Object> def = defaultAddress(ctx);
+                address = def != null ? String.valueOf(def.get("detail")) : "演示收货地址（默认）";
             }
             if (address.length() < 2 || address.length() > 200) {
                 throw new IllegalArgumentException("收货地址长度必须在 2~200 之间");
@@ -447,6 +486,16 @@ public final class EcommerceApp {
             List<Map<String, Object>> cart = userCartItems(ctx);
             if (cart.isEmpty()) {
                 throw new IllegalArgumentException("购物车为空，无法结算");
+            }
+            // 优惠券：核销门槛与抵扣额（管理员发放，买家按券码使用）
+            String couponCode = cmd.string("couponCode");
+            Map<String, Object> coupon = null;
+            long discountCents = 0L;
+            if (couponCode != null && !couponCode.isBlank()) {
+                coupon = activeCoupon(couponCode, ctx);
+                if (coupon == null) {
+                    throw new IllegalArgumentException("优惠券不存在或已停用: " + couponCode);
+                }
             }
             long orderId = nextId("ec.order");
             long now = System.currentTimeMillis();
@@ -495,8 +544,17 @@ public final class EcommerceApp {
                     itemViews.add(orderItemView(oi));
                     ops.add(RecordOperation.delete(C, String.valueOf(ci.get("id"))));
                 }
+                if (coupon != null) {
+                    if (totalCents < asLong(coupon.get("min_spend_cents"))) {
+                        throw new IllegalArgumentException("订单未达优惠券满减门槛: "
+                                + coupon.get("min_spend_cents") + " 分");
+                    }
+                    discountCents = Math.min(asLong(coupon.get("discount_cents")), totalCents - 1);
+                }
                 order.put("product_count", count);
-                order.put("total_cents", totalCents);
+                order.put("total_cents", totalCents - discountCents);
+                order.put("coupon_code", coupon == null ? "" : String.valueOf(coupon.get("code")));
+                order.put("discount_cents", discountCents);
                 requireDeclaredRules("Order", order);
                 ops.add(0, RecordOperation.insert(O, String.valueOf(orderId), order));
                 applyBatch(ops); // 订单 + 明细 + 清空购物车 原子提交
@@ -506,6 +564,11 @@ public final class EcommerceApp {
                     restoreStock(deduction[0], deduction[1], ctx);
                 }
                 throw failure;
+            }
+            // 订单提交成功后核销优惠券（单次使用；不纳入库存补偿范围）
+            if (coupon != null) {
+                coupon.put("status", "DISABLED");
+                casStore(PN, asLong(coupon.get("id")), coupon, ctx, 3);
             }
             Map<String, Object> view = new LinkedHashMap<>(orderView(order));
             view.put("items", itemViews);
@@ -629,12 +692,322 @@ public final class EcommerceApp {
             return Map.of("summary", summary, "byStatus", byStatus, "topProducts", topProducts);
         }
 
+        // ---------------------------------------------------------------- 商品评价
+
+        /** 评价：买家仅可评价「已完成」且属于自己的订单中的商品，每单每商品限评一次；展示评分统计。 */
+        public Map<String, Object> reviewCreate(JsonCommand cmd, BizContext ctx) {
+            long productId = cmd.requiredLong("productId");
+            long orderId = cmd.requiredLong("orderId");
+            long rating = cmd.requiredLong("rating");
+            String comment = text(cmd.string("comment"), "评价内容");
+            Map<String, Object> order = requireOwnedOrder(orderId, ctx);
+            if (!"COMPLETED".equals(order.get("status"))) {
+                throw new IllegalArgumentException("仅已完成订单可评价，当前状态: " + order.get("status"));
+            }
+            boolean bought = false;
+            for (Map<String, Object> item : itemsOfOrder(orderId, ctx)) {
+                if (asLong(item.get("product_id")) == productId) {
+                    bought = true;
+                    break;
+                }
+            }
+            if (!bought) {
+                throw new IllegalArgumentException("该商品不在订单 " + orderId + " 中");
+            }
+            for (Map<String, Object> existing : listTenant(R, ctx)) {
+                if (asLong(existing.get("product_id")) == productId
+                        && asLong(existing.get("order_id")) == orderId
+                        && Objects.equals(String.valueOf(existing.get("user_id")), ctx.userId())) {
+                    throw new IllegalArgumentException("该订单商品已评价");
+                }
+            }
+            Map<String, Object> review = new LinkedHashMap<>();
+            review.put("id", nextId("ec.review"));
+            review.put("tenant_id", ctx.tenantId());
+            review.put("user_id", ctx.userId());
+            review.put("product_id", productId);
+            review.put("order_id", orderId);
+            review.put("rating", rating);
+            review.put("comment", comment);
+            review.put("created_at", System.currentTimeMillis());
+            requireDeclaredRules("Review", review);
+            store.insert(R, String.valueOf(review.get("id")), review);
+            return Map.of("id", review.get("id"), "rating", rating, "productId", productId);
+        }
+
+        /** 商品评价列表：按 product_id 过滤（走二级索引下推），买家仅见本人评价，管理员见全部。 */
+        public Map<String, Object> reviewList(JsonCommand cmd, BizContext ctx) {
+            long productId = cmd.requiredLong("productId");
+            BusinessGateway gw = gateway;
+            List<Map<String, Object>> rows = new ArrayList<>();
+            if (gw != null) {
+                rows.addAll(gw.query("Review", RecordQuery.none()
+                        .withFilter("product_id", productId)
+                        .withOrder(RecordQuery.Order.desc("created_at")), ctx).items());
+            } else {
+                for (Map<String, Object> r : listTenant(R, ctx)) {
+                    if (asLong(r.get("product_id")) == productId) {
+                        rows.add(r);
+                    }
+                }
+            }
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Map<String, Object> r : rows) {
+                Map<String, Object> v = new LinkedHashMap<>();
+                v.put("id", asLong(r.get("id")));
+                v.put("userId", r.get("user_id"));
+                v.put("productId", asLong(r.get("product_id")));
+                v.put("rating", asLong(r.get("rating")));
+                v.put("comment", r.get("comment"));
+                v.put("createdAt", asLong(r.get("created_at")));
+                out.add(v);
+            }
+            return Map.of("reviews", out, "total", out.size());
+        }
+
+        /** 商品评分统计：平均分、评分数与星级分布（管理员或公开视图）。 */
+        public Map<String, Object> reviewStats(JsonCommand cmd, BizContext ctx) {
+            long productId = cmd.requiredLong("productId");
+            long count = 0;
+            long sum = 0;
+            Map<String, Long> distribution = new LinkedHashMap<>();
+            for (Map<String, Object> r : listTenant(R, ctx)) {
+                if (asLong(r.get("product_id")) == productId) {
+                    long rating = asLong(r.get("rating"));
+                    count++;
+                    sum += rating;
+                    distribution.merge(String.valueOf(rating) + "星", 1L, Long::sum);
+                }
+            }
+            Map<String, Object> summary = new LinkedHashMap<>();
+            summary.put("productId", productId);
+            summary.put("reviewCount", count);
+            summary.put("avgRating", count == 0 ? 0.0 : Math.round(sum * 10.0 / count) / 10.0);
+            summary.put("distribution", distribution);
+            return summary;
+        }
+
+        // ---------------------------------------------------------------- 优惠券
+
+        /** 管理员发放优惠券：唯一券码 + 声明式规则 + 满减门槛。 */
+        public Map<String, Object> couponCreate(JsonCommand cmd, BizContext ctx) {
+            requireAdmin(ctx);
+            String code = upper(cmd.string("code"));
+            long discount = cmd.requiredLong("discount_cents");
+            long minSpend = asLong(cmd.body().get("min_spend_cents"));
+            for (Map<String, Object> c : listTenant(PN, ctx)) {
+                if (code.equals(c.get("code"))) {
+                    throw new IllegalArgumentException("券码已存在: " + code);
+                }
+            }
+            Map<String, Object> coupon = new LinkedHashMap<>();
+            coupon.put("id", nextId("ec.coupon"));
+            coupon.put("tenant_id", ctx.tenantId());
+            coupon.put("owner_user_id", ctx.userId());
+            coupon.put("code", code);
+            coupon.put("discount_cents", discount);
+            coupon.put("min_spend_cents", minSpend);
+            coupon.put("status", "ACTIVE");
+            coupon.put("created_at", System.currentTimeMillis());
+            requireDeclaredRules("Coupon", coupon);
+            store.insert(PN, String.valueOf(coupon.get("id")), coupon);
+            return couponView(coupon);
+        }
+
+        /** 券列表：管理员见全部；买家仅见在售券（可下单使用）。 */
+        public Map<String, Object> couponList(JsonCommand cmd, BizContext ctx) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Map<String, Object> c : listTenant(PN, ctx)) {
+                if (isAdmin(ctx) || "ACTIVE".equals(c.get("status"))) {
+                    out.add(couponView(c));
+                }
+            }
+            return Map.of("coupons", out, "total", out.size());
+        }
+
+        /** 校验并核销券码（下单时内部调用；成功后将券置为 DISABLED，单次使用）。 */
+        private Map<String, Object> activeCoupon(String code, BizContext ctx) {
+            String target = code.trim().toUpperCase(Locale.ROOT);
+            for (Map<String, Object> c : listTenant(PN, ctx)) {
+                if (target.equals(c.get("code"))) {
+                    return "ACTIVE".equals(c.get("status")) ? c : null;
+                }
+            }
+            return null;
+        }
+
+        /** 手动核销券码（演示券的独立校验入口，便于框架能力测试）。 */
+        public Map<String, Object> couponRedeem(JsonCommand cmd, BizContext ctx) {
+            String code = upper(cmd.string("code"));
+            Map<String, Object> coupon = activeCoupon(code, ctx);
+            if (coupon == null) {
+                throw new IllegalArgumentException("优惠券不存在或已停用: " + code);
+            }
+            long minSpend = asLong(coupon.get("min_spend_cents"));
+            long spend = (cmd.body().get("orderCents") == null ? minSpend : asLong(cmd.body().get("orderCents")));
+            if (spend < minSpend) {
+                throw new IllegalArgumentException("未达满减门槛: " + minSpend + " 分");
+            }
+            coupon.put("status", "DISABLED");
+            casStore(PN, asLong(coupon.get("id")), coupon, ctx, 3);
+            return Map.of("code", code, "discountCents", asLong(coupon.get("discount_cents")), "redeemed", true);
+        }
+
+        // ---------------------------------------------------------------- 收货地址簿
+
+        /** 新增收货地址：用户域行级隔离；首个地址或显式 is_default 自动成为默认地址。 */
+        public Map<String, Object> addressAdd(JsonCommand cmd, BizContext ctx) {
+            String receiver = text(cmd.string("receiver"), "收件人");
+            String phone = text(cmd.string("phone"), "联系电话");
+            String detail = text(cmd.string("detail"), "详细地址");
+            boolean defaultFlag = cmd.booleanValue("isDefault", false);
+            List<Map<String, Object>> existing = userAddresses(ctx);
+            if (existing.isEmpty()) {
+                defaultFlag = true;
+            }
+            Map<String, Object> address = new LinkedHashMap<>();
+            address.put("id", nextId("ec.address"));
+            address.put("tenant_id", ctx.tenantId());
+            address.put("user_id", ctx.userId());
+            address.put("receiver", receiver);
+            address.put("phone", phone);
+            address.put("detail", detail);
+            address.put("is_default", defaultFlag);
+            address.put("created_at", System.currentTimeMillis());
+            requireDeclaredRules("Address", address);
+            if (defaultFlag) {
+                for (Map<String, Object> old : existing) {
+                    old.put("is_default", false);
+                    casStore(A, asLong(old.get("id")), old, ctx, 3);
+                }
+            }
+            store.insert(A, String.valueOf(address.get("id")), address);
+            return addressView(address, ctx);
+        }
+
+        /** 地址列表：买家仅见本人地址（敏感 phone 按列级权限隐藏），管理员见全部。 */
+        public Map<String, Object> addressList(JsonCommand cmd, BizContext ctx) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Map<String, Object> a : isAdmin(ctx) ? listTenant(A, ctx) : userAddresses(ctx)) {
+                out.add(addressView(a, ctx));
+            }
+            return Map.of("addresses", out, "total", out.size());
+        }
+
+        /** 设置默认地址：先清旧默认再 CAS 设新默认。 */
+        public Map<String, Object> addressSetDefault(JsonCommand cmd, BizContext ctx) {
+            long id = cmd.requiredLong("id");
+            requireOwned(A, id, ctx);
+            for (Map<String, Object> old : userAddresses(ctx)) {
+                boolean target = asLong(old.get("id")) == id;
+                if ((Boolean) old.get("is_default") != target) {
+                    old.put("is_default", target);
+                    casStore(A, asLong(old.get("id")), old, ctx, 3);
+                }
+            }
+            return addressView(requireOwned(A, id, ctx), ctx);
+        }
+
+        public Map<String, Object> addressRemove(JsonCommand cmd, BizContext ctx) {
+            long id = cmd.requiredLong("id");
+            requireOwned(A, id, ctx);
+            store.delete(A, String.valueOf(id));
+            return Map.of("deleted", true, "id", id);
+        }
+
+        // ---------------------------------------------------------------- 退款 / 售后
+
+        /** 申请退款：仅 PAID / SHIPPED / COMPLETED 订单可申请，同一订单仅一笔待处理退款。 */
+        public Map<String, Object> refundApply(JsonCommand cmd, BizContext ctx) {
+            long orderId = cmd.requiredLong("orderId");
+            String reason = text(cmd.string("reason"), "退款原因");
+            Map<String, Object> order = requireOwnedOrder(orderId, ctx);
+            String status = String.valueOf(order.get("status"));
+            if (!Set.of("PAID", "SHIPPED", "COMPLETED").contains(status)) {
+                throw new IllegalArgumentException("当前订单状态不可申请退款: " + status);
+            }
+            for (Map<String, Object> r : listTenant(RF, ctx)) {
+                if (asLong(r.get("order_id")) == orderId && "PENDING".equals(r.get("status"))) {
+                    throw new IllegalArgumentException("该订单已有待处理退款申请");
+                }
+            }
+            Map<String, Object> refund = new LinkedHashMap<>();
+            refund.put("id", nextId("ec.refund"));
+            refund.put("tenant_id", ctx.tenantId());
+            refund.put("user_id", ctx.userId());
+            refund.put("order_id", orderId);
+            refund.put("amount_cents", asLong(order.get("total_cents")));
+            refund.put("reason", reason);
+            refund.put("status", "PENDING");
+            refund.put("created_at", System.currentTimeMillis());
+            refund.put("closed_at", 0L);
+            requireDeclaredRules("Refund", refund);
+            store.insert(RF, String.valueOf(refund.get("id")), refund);
+            return refundView(refund);
+        }
+
+        /** 退款列表：买家仅本人，管理员全部。 */
+        public Map<String, Object> refundList(JsonCommand cmd, BizContext ctx) {
+            String status = cmd.string("status");
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Map<String, Object> r : isAdmin(ctx) ? listTenant(RF, ctx) : userRefunds(ctx)) {
+                if (status == null || status.isBlank() || status.equals(r.get("status"))) {
+                    out.add(refundView(r));
+                }
+            }
+            return Map.of("refunds", out, "total", out.size());
+        }
+
+        /** 管理员审批退款：APPROVED 时订单状态置为 CANCELLED 并恢复库存（幂等防重）。 */
+        public Map<String, Object> refundDecide(JsonCommand cmd, BizContext ctx) {
+            requireAdmin(ctx);
+            long id = cmd.requiredLong("id");
+            String decision = upper(cmd.string("decision"));
+            if (!Set.of("APPROVED", "REJECTED").contains(decision)) {
+                throw new IllegalArgumentException("decision 必须为 APPROVED 或 REJECTED");
+            }
+            Map<String, Object> refund = requireOwned(RF, id, ctx);
+            if (!"PENDING".equals(refund.get("status"))) {
+                throw new IllegalArgumentException("退款申请已处理: " + refund.get("status"));
+            }
+            refund.put("status", decision);
+            refund.put("closed_at", System.currentTimeMillis());
+            casStore(RF, id, refund, ctx, 3);
+            if ("APPROVED".equals(decision)) {
+                long orderId = asLong(refund.get("order_id"));
+                Map<String, Object> order = store.findById(O, String.valueOf(orderId)).orElse(null);
+                if (order != null && !"CANCELLED".equals(order.get("status"))) {
+                    order.put("status", "CANCELLED");
+                    order.put("closed_at", System.currentTimeMillis());
+                    casStore(O, orderId, order, ctx, 3);
+                    for (Map<String, Object> item : itemsOfOrder(orderId, ctx)) {
+                        Map<String, Object> product = store.findById(P, String.valueOf(item.get("product_id"))).orElse(null);
+                        if (product != null) {
+                            product.put("stock", asLong(product.get("stock")) + asLong(item.get("quantity")));
+                            casStore(P, asLong(product.get("id")), product, ctx, 3);
+                        }
+                    }
+                }
+            }
+            return refundView(refund);
+        }
+
         // ---------------------------------------------------------------- 内部工具
 
-        /** CAS 扣库存：冲突重试，成功返回扣减前的商品快照（含最新版本号不在快照中，补偿时按当前版本 CAS）。 */
+        /**
+         * CAS 扣库存：严格「先读版本、再读记录、最后 CAS」——expectedVersion 必须对应所读库存快照，
+         * 否则并发时后提交者会用最新版本号基于过期库存写入（丢失扣减 / 超卖）。
+         * 失败即重试，成功返回扣减前的商品快照（补偿时按当前版本再 CAS）。
+         */
         private Map<String, Object> deductStock(long productId, long quantity, BizContext ctx) {
-            for (int retry = 0; retry < 3; retry++) {
-                Map<String, Object> product = requireOwned(P, productId, ctx);
+            String key = String.valueOf(productId);
+            for (int retry = 0; retry < 8; retry++) {
+                long expected = store.versionOf(P, key);
+                Map<String, Object> product = store.findById(P, key)
+                        .orElseThrow(() -> new IllegalArgumentException("商品不存在: " + productId));
+                if (!Objects.equals(String.valueOf(product.get("tenant_id")), ctx.tenantId())) {
+                    throw new IllegalArgumentException("商品不存在或无权访问: " + productId);
+                }
                 requireActive(product);
                 long stock = asLong(product.get("stock"));
                 if (stock < quantity) {
@@ -643,25 +1016,25 @@ public final class EcommerceApp {
                 }
                 Map<String, Object> updated = new LinkedHashMap<>(product);
                 updated.put("stock", stock - quantity);
-                long expected = store.versionOf(P, String.valueOf(productId));
-                if (store.casUpdate(P, String.valueOf(productId), expected, updated)) {
+                if (store.casUpdate(P, key, expected, updated)) {
                     return product;
                 }
             }
             throw new IllegalStateException("库存并发扣减冲突，请重试: " + productId);
         }
 
-        /** 补偿：按当前版本 CAS 恢复批量提交失败时已扣减的库存。 */
+        /** 补偿：同样遵循「先版本后记录」CAS 恢复批量提交失败时已扣减的库存。 */
         private void restoreStock(long productId, long quantity, BizContext ctx) {
-            for (int retry = 0; retry < 3; retry++) {
-                Map<String, Object> current = store.findById(P, String.valueOf(productId)).orElse(null);
+            String key = String.valueOf(productId);
+            for (int retry = 0; retry < 8; retry++) {
+                long expected = store.versionOf(P, key);
+                Map<String, Object> current = store.findById(P, key).orElse(null);
                 if (current == null) {
                     return;
                 }
                 Map<String, Object> restored = new LinkedHashMap<>(current);
                 restored.put("stock", asLong(current.get("stock")) + quantity);
-                long expected = store.versionOf(P, String.valueOf(productId));
-                if (store.casUpdate(P, String.valueOf(productId), expected, restored)) {
+                if (store.casUpdate(P, key, expected, restored)) {
                     return;
                 }
             }
@@ -714,6 +1087,70 @@ public final class EcommerceApp {
                 }
             }
             out.sort(Comparator.comparingLong(r -> asLong(r.get("id"))));
+            return out;
+        }
+
+        private Map<String, Object> defaultAddress(BizContext ctx) {
+            for (Map<String, Object> a : userAddresses(ctx)) {
+                if (Boolean.TRUE.equals(a.get("is_default"))) {
+                    return a;
+                }
+            }
+            return null;
+        }
+
+        private List<Map<String, Object>> userAddresses(BizContext ctx) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Map<String, Object> a : listTenant(A, ctx)) {
+                if (Objects.equals(String.valueOf(a.get("user_id")), ctx.userId())) {
+                    out.add(a);
+                }
+            }
+            out.sort(Comparator.comparingLong(r -> asLong(r.get("id"))));
+            return out;
+        }
+
+        private List<Map<String, Object>> userRefunds(BizContext ctx) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Map<String, Object> r : listTenant(RF, ctx)) {
+                if (Objects.equals(String.valueOf(r.get("user_id")), ctx.userId())) {
+                    out.add(r);
+                }
+            }
+            out.sort(Comparator.comparingLong((Map<String, Object> r) -> asLong(r.get("id"))).reversed());
+            return out;
+        }
+
+        private static Map<String, Object> addressView(Map<String, Object> a, BizContext ctx) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("id", asLong(a.get("id")));
+            out.put("receiver", a.get("receiver"));
+            out.put("detail", a.get("detail"));
+            out.put("isDefault", Boolean.TRUE.equals(a.get("is_default")));
+            if (isAdmin(ctx)) {
+                out.put("phone", a.get("phone"));
+            }
+            return out;
+        }
+
+        private static Map<String, Object> couponView(Map<String, Object> c) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("id", asLong(c.get("id")));
+            out.put("code", c.get("code"));
+            out.put("discountCents", asLong(c.get("discount_cents")));
+            out.put("minSpendCents", asLong(c.get("min_spend_cents")));
+            out.put("status", c.get("status"));
+            return out;
+        }
+
+        private static Map<String, Object> refundView(Map<String, Object> r) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("id", asLong(r.get("id")));
+            out.put("orderId", asLong(r.get("order_id")));
+            out.put("amountCents", asLong(r.get("amount_cents")));
+            out.put("reason", r.get("reason"));
+            out.put("status", r.get("status"));
+            out.put("createdAt", asLong(r.get("created_at")));
             return out;
         }
 
@@ -833,6 +1270,10 @@ public final class EcommerceApp {
             out.put("totalCents", asLong(order.get("total_cents")));
             out.put("totalYuan", yuan(asLong(order.get("total_cents"))));
             out.put("address", order.get("address"));
+            if (order.get("coupon_code") != null && !String.valueOf(order.get("coupon_code")).isBlank()) {
+                out.put("couponCode", order.get("coupon_code"));
+                out.put("discountCents", asLong(order.get("discount_cents")));
+            }
             out.put("createdAt", asLong(order.get("created_at")));
             out.put("paidAt", asLong(order.get("paid_at")));
             out.put("closedAt", asLong(order.get("closed_at")));

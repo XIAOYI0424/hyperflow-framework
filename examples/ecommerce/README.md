@@ -1,16 +1,19 @@
 # 网络电商系统（HyperFlow 框架示例）
 
-基于 HyperFlow 框架从零构建的 B2C 网络电商示例，覆盖「商品目录 → 购物车 → 下单结算 → 支付/取消/发货/完成 → 库存与销售统计」完整闭环。业务代码仅依赖 Domain / SPI（`models.json` + `EcommerceApp.java`），零框架注解、零第三方 compile 依赖；金额统一以**分（LONG）**表示，规避浮点与 JSON 精度问题。
+基于 HyperFlow 框架从零构建的 B2C 网络电商示例，覆盖「商品目录 → 购物车 → 下单结算（优惠券抵扣 + 地址簿联动）→ 支付/取消/发货/完成 → 商品评价 → 退款售后 → 库存与销售统计」完整闭环。业务代码仅依赖 Domain / SPI（`models.json` + `EcommerceApp.java`），零框架注解、零第三方 compile 依赖；金额统一以**分（LONG）**表示，规避浮点与 JSON 精度问题。
 
 ## 文件
 
 | 文件 | 说明 |
 |---|---|
-| `models.json` | 4 个模型声明：`Product`（唯一 SKU、敏感成本价、枚举分类/状态、价格/库存范围）、`CartItem`（用户域行级权限）、`Order`（唯一订单号、一对多关系 `items`）、`OrderItem`（订单明细，关联 `order_id` 索引） |
+| `models.json` | 8 个模型声明：`Product`（唯一 SKU、敏感成本价、枚举分类/状态、价格/库存范围、一对多 `reviews`）、`CartItem`、`Order`（唯一订单号、一对多 `items`/`refunds`、优惠券字段）、`OrderItem`、`Review`（评分 1~5、一对多宿主）、`Coupon`（唯一券码、满减门槛）、`Address`（敏感联系电话）、`Refund`（退款状态机） |
 | `users.json` | 演示动态身份目录：admin / alice / bob 三个用户，PBKDF2WithHmacSHA256 口令哈希、角色与权限（`data:all,columns:all` vs `data:self`） |
-| `EcommerceApp.java` | 纯业务服务 `ShopService`（23 个动作）+ 启动器装配 |
-| `index.html` | 单文件 Web UI：登录、商品浏览/筛选、购物车、我的订单、管理后台（商品管理/库存/销售统计） |
-| `smoke-test.sh` / `smoke_check.py` | 端到端冒烟（53 项断言） |
+| `EcommerceApp.java` | 纯业务服务 `ShopService`（38 个动作）+ 启动器装配 |
+| `index.html` | 单文件 Web UI：登录、商品浏览/筛选、购物车、我的订单、优惠券、收货地址、退款售后、管理后台 |
+| `smoke-test.sh` | 一键端到端验收：依次在干净实例上运行三套测试 |
+| `smoke_check.py` | 业务闭环冒烟（87 项断言，含评价/优惠券/地址/退款） |
+| `framework_check.py` | 框架能力全景验收（54 项断言，8 大能力组，支持 `--json` 结构化报告） |
+| `concurrency_check.py` | 高并发库存一致性压测（多买家并发抢购，验证 CAS 无超卖） |
 
 ## 运行
 
@@ -46,7 +49,11 @@ java -cp "dist/hyperflow-demo.jar;examples/ecommerce/classes" EcommerceApp 8080 
 | 初始化 | `shop.seedDemo`（管理员，写入 10 件示例商品） |
 | 商品目录 | `product.list`（分类/关键词/排序，买家仅见在售且隐藏成本价）、`product.detail`、`product.create/update/delete/import`（管理员）、`product.stats`（管理员库存与低库存预警） |
 | 购物车 | `cart.add`（同商品自动合并数量）、`cart.update`、`cart.remove`、`cart.list`、`cart.clear` |
-| 订单 | `order.create`（购物车结算）、`order.pay`、`order.cancel`（退库存）、`order.ship`/`order.complete`（管理员履约）、`order.detail`、`order.myOrders`、`order.stats`（管理员销售统计） |
+| 订单 | `order.create`（购物车结算，支持 `addressId`/`couponCode`）、`order.pay`、`order.cancel`（退库存）、`order.ship`/`order.complete`（管理员履约）、`order.detail`、`order.myOrders`、`order.stats`（管理员销售统计） |
+| 商品评价 | `review.create`（已完成订单限购商品、每单每商品限评一次）、`review.list`（按 `product_id` 二级索引下推）、`review.stats`（评分统计与分布） |
+| 优惠券 | `coupon.create`（管理员发放、唯一券码）、`coupon.list`、`coupon.redeem`（满减门槛校验与单次核销） |
+| 收货地址 | `address.add`（首个自动默认）、`address.list`（敏感电话按列级权限隐藏）、`address.setDefault`、`address.remove` |
+| 退款售后 | `refund.apply`（PAID/SHIPPED/COMPLETED 可申请、幂等防重）、`refund.list`、`refund.decide`（管理员批准恢复库存并取消订单 / 驳回） |
 
 ## 演示的框架能力
 
@@ -67,11 +74,18 @@ java -cp "dist/hyperflow-demo.jar;examples/ecommerce/classes" EcommerceApp 8080 
 ## 自动化验证
 
 ```bash
+mvn -B -DskipTests package && bash scripts/build-runnable-jar.sh
 bash examples/ecommerce/smoke-test.sh
-# 输出 ALL_CHECKS_PASSED (53 assertions) 与 ECOMMERCE_SMOKE_OK
+# 一键依次在干净实例上运行三套件，输出 ECOMMERCE_ALL_SUITES_OK
 ```
 
-53 项断言覆盖：未认证 401、PBKDF2 登录与错误口令、用户目录角色鉴权（401/403）、种子商品、敏感成本价隐藏、声明式规则校验、重复 SKU、批量导入原子回滚、库存统计、购物车合并与用户隔离、下单 CAS 扣库存与原子清车、支付/取消退库存、履约状态机、一对多关系端点、销售统计、静态页面与登录审计。
+三套件（每组独立数据目录 + 独立用户文件副本，互不污染）：
+
+1. **业务闭环 `smoke_check.py`（87 项断言）**：未认证 401、PBKDF2 登录与错误口令、用户目录角色鉴权（401/403）、种子商品、敏感成本价隐藏、声明式规则校验、重复 SKU、批量导入原子回滚、库存统计、购物车合并与用户隔离、下单 CAS 扣库存与原子清车、支付/取消退库存、履约状态机、**地址簿与敏感电话脱敏、优惠券满减与单次核销、评价规则与评分统计、退款状态机与库存恢复**、一对多关系端点、销售统计、静态页面与登录审计。
+2. **框架能力全景 `framework_check.py`（54 项断言，8 组）**：① 认证与动态身份 ② 授权与身份来源铁律（H1 防伪造头）③ 声明式元数据/字段规则/敏感脱敏/结构化错误 ④ 唯一约束与批量原子写 ⑤ 查询下推/排序/二级索引/一对多 ⑥ CAS 乐观锁/持久化序列器/行级隔离 ⑦ 可观测性（`/metrics` 黄金四指标 + 存储监控段、`/health`、`/openapi.json` 扩展元数据）⑧ 静态站点/路径穿越防护/稳定性管道头透传。支持 `--json` 输出结构化能力矩阵。
+3. **高并发一致性 `concurrency_check.py`**：通过 `POST /auth/users` 动态创建 24 个独立买家抢购 8 件限量库存（可参数化 `--buyers/--stock`），验证成功下单数 = 库存、最终库存 = 0、无超卖、订单 ID 唯一、0 非预期状态码；同时验证用户目录热新增与登录审计。
+
+> **并发 CAS 关键**：`deductStock` 严格遵循「先读版本、再读记录、最后 CAS」——若先读库存再取最新版本号，并发时后提交者会用新版本号基于过期库存写入导致超卖。87/54 项与 40 并发抢购实测均覆盖此回归。
 
 ## 服务器实机验证
 

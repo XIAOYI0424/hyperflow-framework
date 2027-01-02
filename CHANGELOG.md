@@ -430,3 +430,10 @@
 - **阶段 AQ**：新增 `TypedJdbcCatalogStore` 多模型类型化列存储注册中心（register 链式注册，表名/模型名双路由，未知模型 fail-closed）；`ShardingRecordStore`/`ReadWriteSplittingStore` 新增 `find` 下推路由（广播合并全局重排 / 读节点路由，含回退语义）；`ProdHyperFlowServer` 分片节点升级接入位。
 - **阶段 AR**：新增 `InstrumentedRecordStore` 存储监控装饰器（模型×操作 count/failures/avgMs）与 `renderPrometheus` 渲染；`/metrics` 在黄金四指标后附加存储指标段；`HyperFlowServer`/`HyperFlowApplication`/`ProdHyperFlowServer` 自动接线。
 - 测试：默认 255→**258 项**，Profile 279→**284 项**；详见 [`逻辑文档/20270102_补齐阶段AQ至AR_多模型类型化存储与监控服务.md`](逻辑文档/20270102_补齐阶段AQ至AR_多模型类型化存储与监控服务.md)。
+
+## 电商功能补全与框架全景测试（2027-01-02）
+
+- 阶段 AV：电商 models.json 4→8 模型（新增 Review/Coupon/Address/Refund）、EcommerceApp 23→38 动作（评价/优惠券/地址簿/退款售后/订单地址与优惠券联动）、index.html 补齐 3 页签；严格保持纯业务零框架注解。
+- 阶段 AW：新增 `framework_check.py`（54 项 / 8 大框架能力组，支持 --json）与 `concurrency_check.py`（多买家并发抢购）；`smoke_check.py` 53→87 项；`smoke-test.sh` 一键按干净实例依次运行三套件（独立数据目录 + 用户文件副本，互不污染）。
+- 修复测试暴露的真实并发超卖缺陷 C1：`deductStock`/`restoreStock` 改为「先读版本、再读记录、最后 CAS」，24 抢 8 / 40 抢 12 均无超卖；加固 C2（用户文件副本 + http.client 直连绕开本地代理）。
+- 详见 [`逻辑文档/20270102_电商功能补全与框架全景测试.md`](逻辑文档/20270102_电商功能补全与框架全景测试.md)。

@@ -70,6 +70,9 @@ th { color:var(--muted); font-weight:500; }
     <button class="active" data-tab="catalog" onclick="showTab('catalog')">商品浏览</button>
     <button data-tab="cart" onclick="showTab('cart')">购物车</button>
     <button data-tab="orders" onclick="showTab('orders')">我的订单</button>
+    <button data-tab="coupons" onclick="showTab('coupons')">优惠券</button>
+    <button data-tab="addresses" onclick="showTab('addresses')">收货地址</button>
+    <button data-tab="refunds" onclick="showTab('refunds')">退款售后</button>
     <button data-tab="admin" id="adminTab" class="hidden" onclick="showTab('admin')">管理后台</button>
   </nav>
 
@@ -106,6 +109,47 @@ th { color:var(--muted); font-weight:500; }
     <div class="card">
       <div class="row" style="justify-content:space-between"><h3 style="margin:0">订单列表</h3><button onclick="loadOrders()">刷新</button></div>
       <div id="orderList" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <section id="tab-coupons" class="hidden">
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h3 style="margin:0">优惠券</h3><button onclick="loadCoupons()">刷新</button></div>
+      <div id="couponList" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 12px">管理员发放优惠券</h3>
+      <div class="row">
+        <input id="cCode" placeholder="券码" style="width:140px">
+        <input id="cDiscount" placeholder="抵扣(分)" style="width:110px">
+        <input id="cMinSpend" placeholder="满减门槛(分)" style="width:120px">
+        <button class="primary" onclick="createCoupon()">发放</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-addresses" class="hidden">
+    <div class="card">
+      <h3 style="margin:0 0 12px">收货地址簿</h3>
+      <div class="row">
+        <input id="aReceiver" placeholder="收件人" style="width:120px">
+        <input id="aPhone" placeholder="联系电话" style="width:140px">
+        <input id="aDetail" placeholder="详细地址" style="flex:1;min-width:200px">
+        <button class="primary" onclick="addAddress()">新增</button>
+      </div>
+      <div id="addressList" style="margin-top:12px"></div>
+    </div>
+  </section>
+
+  <section id="tab-refunds" class="hidden">
+    <div class="card">
+      <h3 style="margin:0 0 12px">退款 / 售后</h3>
+      <div class="row">
+        <input id="rfOrderId" placeholder="订单ID" style="width:120px">
+        <input id="rfReason" placeholder="退款原因" style="flex:1;min-width:200px">
+        <button class="primary" onclick="applyRefund()">申请退款</button>
+      </div>
+      <div id="refundList" style="margin-top:12px"></div>
     </div>
   </section>
 
@@ -194,6 +238,7 @@ function setSession(t, uid, roles) {
   document.getElementById('userBar').innerHTML = esc(uid) + ' · ' + (isAdmin ? '管理员' : '买家') +
     ' <button onclick="logout()">退出</button>';
   showTab('catalog');
+  loadCoupons(); loadAddresses(); loadRefunds();
 }
 function logout() {
   token = ''; localStorage.removeItem(KEY); user = null;
@@ -202,7 +247,7 @@ function logout() {
 }
 function showTab(name) {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
-  ['catalog','cart','orders','admin'].forEach(t => document.getElementById('tab-' + t).classList.toggle('hidden', t !== name));
+  ['catalog','cart','orders','coupons','addresses','refunds','admin'].forEach(t => document.getElementById('tab-' + t).classList.toggle('hidden', t !== name));
   if (name === 'catalog') loadProducts();
   if (name === 'cart') loadCart();
   if (name === 'orders') loadOrders();
@@ -339,9 +384,77 @@ async function createProduct() {
     toast('商品已创建'); loadAdminProducts(); loadProducts();
   } catch (e) { toast(e.message, true); }
 }
+async function loadCoupons() {
+  try {
+    const d = await action('coupon.list', {});
+    document.getElementById('couponList').innerHTML = (d.coupons || []).map(c => `
+      <div class="row" style="justify-content:space-between;margin-bottom:6px">
+        <span><strong>${esc(c.code)}</strong> 满 ${yuan(c.minSpendCents)} 减 ${yuan(c.discountCents)}</span>
+        <span class="badge ${c.status === 'ACTIVE' ? 'ACTIVE' : 'OFF_SHELF'}">${c.status}</span>
+      </div>`).join('') || '<p class="muted">暂无优惠券</p>';
+  } catch (e) { toast(e.message, true); }
+}
+async function createCoupon() {
+  try {
+    await action('coupon.create', {code: document.getElementById('cCode').value.trim(),
+      discount_cents: Number(document.getElementById('cDiscount').value),
+      min_spend_cents: Number(document.getElementById('cMinSpend').value)});
+    toast('优惠券已发放'); loadCoupons();
+  } catch (e) { toast(e.message, true); }
+}
+async function addAddress() {
+  try {
+    await action('address.add', {receiver: document.getElementById('aReceiver').value.trim(),
+      phone: document.getElementById('aPhone').value.trim(),
+      detail: document.getElementById('aDetail').value.trim()});
+    toast('地址已新增'); loadAddresses();
+  } catch (e) { toast(e.message, true); }
+}
+async function loadAddresses() {
+  try {
+    const d = await action('address.list', {});
+    document.getElementById('addressList').innerHTML = (d.addresses || []).map(a => `
+      <div class="row" style="justify-content:space-between;margin-bottom:6px">
+        <span>${esc(a.receiver)} · ${esc(a.detail)} ${a.isDefault ? '<span class="badge ACTIVE">默认</span>' : ''}</span>
+        <span><button onclick="setDefaultAddress(${a.id})">设为默认</button> <button class="danger" onclick="removeAddress(${a.id})">删除</button></span>
+      </div>`).join('') || '<p class="muted">暂无地址</p>';
+  } catch (e) { toast(e.message, true); }
+}
+async function setDefaultAddress(id) {
+  try { await action('address.setDefault', {id}); loadAddresses(); toast('已设为默认'); }
+  catch (e) { toast(e.message, true); }
+}
+async function removeAddress(id) {
+  try { await action('address.remove', {id}); loadAddresses(); toast('已删除'); }
+  catch (e) { toast(e.message, true); }
+}
+async function applyRefund() {
+  try {
+    await action('refund.apply', {orderId: Number(document.getElementById('rfOrderId').value),
+      reason: document.getElementById('rfReason').value.trim()});
+    toast('退款申请已提交'); loadRefunds();
+  } catch (e) { toast(e.message, true); }
+}
+async function loadRefunds() {
+  try {
+    const d = await action('refund.list', {});
+    document.getElementById('refundList').innerHTML = (d.refunds || []).map(r => `
+      <div class="row" style="justify-content:space-between;margin-bottom:6px">
+        <span>订单 #${r.orderId} · 退款 ${yuan(r.amountCents)} · ${esc(r.reason)}</span>
+        <span><span class="badge ${r.status === 'APPROVED' ? 'ACTIVE' : r.status === 'REJECTED' ? 'OFF_SHELF' : 'PAID'}">${r.status}</span>
+        ${r.status === 'PENDING' ? `<button onclick="decideRefund(${r.id},'APPROVED')">批准</button> <button class="danger" onclick="decideRefund(${r.id},'REJECTED')">驳回</button>` : ''}</span>
+      </div>`).join('') || '<p class="muted">暂无退款申请</p>';
+  } catch (e) { toast(e.message, true); }
+}
+async function decideRefund(id, decision) {
+  try { await action('refund.decide', {id, decision}); loadRefunds(); loadOrders(); toast('退款已处理'); }
+  catch (e) { toast(e.message, true); }
+}
+
 if (token) {
   // 已有令牌时直接进入主界面（角色未知时默认展示买家视图，管理端由权限决定）
   setSession(token, '令牌用户', []);
+  loadCoupons(); loadAddresses(); loadRefunds();
 }
 </script>
 </body>

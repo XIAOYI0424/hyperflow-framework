@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# 网络电商系统端到端冒烟：编译 EcommerceApp → 启动独立实例 → 完整业务闭环校验。
-# 产物与临时数据写入 target/ecommerce-smoke/（已被 .gitignore 忽略），运行结束仅停止进程。
+# 网络电商系统端到端验收：
+#   1) smoke_check.py       —— 业务闭环（商品/购物车/订单/评价/优惠券/地址/退款，87 项断言）
+#   2) framework_check.py   —— 框架能力全景（认证/授权/脱敏/规则/下推/CAS/可观测，54 项断言）
+#   3) concurrency_check.py —— 高并发库存一致性（CAS 乐观锁无超卖）
+# 每组测试独立数据目录 + 独立用户文件副本 + 独立端口启动，互不干扰，
+# 且动态用户管控（/auth/users）不会污染仓库演示 users.json。
+# 产物写入 target/ecommerce-smoke/（已被 .gitignore 忽略）。
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -14,44 +19,49 @@ fi
 
 work="target/ecommerce-smoke/run-$$-$(date +%s)"
 classes="$work/classes"
-data="$work/data"
 log="$work/server.log"
 port="${ECOM_PORT:-18091}"
-pid=""
 
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) sep=";" ;;
   *) sep=":" ;;
 esac
 
-cleanup() {
-  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-    kill "$pid" 2>/dev/null || true
-    wait "$pid" 2>/dev/null || true
-  fi
-}
-trap cleanup EXIT
-
-mkdir -p "$classes" "$data"
+mkdir -p "$classes"
 javac --release 21 -cp "$jar" -d "$classes" examples/ecommerce/EcommerceApp.java
 
-java -Xmx192m -cp "$jar${sep}$classes" EcommerceApp "$port" \
-  examples/ecommerce/models.json examples/ecommerce "$data" examples/ecommerce/users.json >"$log" 2>&1 &
-pid=$!
-
-ready=0
-for _ in $(seq 1 60); do
-  if curl -fsS -m 1 "http://127.0.0.1:$port/health/ready" >/dev/null 2>&1; then
-    ready=1
-    break
+# 在干净实例上运行一组测试：$1=组名，$2=端口，$3=测试脚本，其余=脚本参数
+run_suite() {
+  local name="$1" p="$2" script="$3"; shift 3
+  local dir="$work/$name"
+  mkdir -p "$dir/data"
+  cp examples/ecommerce/users.json "$dir/data/users.json"
+  java -Xmx192m -cp "$jar${sep}$classes" EcommerceApp "$p" \
+    examples/ecommerce/models.json examples/ecommerce "$dir/data" "$dir/data/users.json" \
+    >"$log.$name" 2>&1 &
+  local pid=$!
+  local ready=0
+  for _ in $(seq 1 60); do
+    if curl -fsS -m 1 "http://127.0.0.1:$p/health/ready" >/dev/null 2>&1; then
+      ready=1; break
+    fi
+    sleep 0.25
+  done
+  if [ "$ready" != "1" ]; then
+    echo "[$name] 服务启动失败，日志：" >&2
+    cat "$log.$name" >&2
+    kill "$pid" 2>/dev/null || true
+    exit 1
   fi
-  sleep 0.25
-done
-if [ "$ready" != "1" ]; then
-  echo "服务启动失败，日志：" >&2
-  cat "$log" >&2
-  exit 1
-fi
+  echo "=== [$name] 启动于端口 $p ==="
+  python "$script" "$p" 127.0.0.1 "$@"
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  echo "=== [$name] 通过 ==="
+}
 
-python examples/ecommerce/smoke_check.py "$port"
-echo "ECOMMERCE_SMOKE_OK"
+run_suite "smoke"       "$port" examples/ecommerce/smoke_check.py
+run_suite "framework"   "$port" examples/ecommerce/framework_check.py
+run_suite "concurrency" "$port" examples/ecommerce/concurrency_check.py --buyers 24 --stock 8
+
+echo "ECOMMERCE_ALL_SUITES_OK"

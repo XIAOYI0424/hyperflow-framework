@@ -178,6 +178,89 @@ def main():
     check(s == 200 and len(audit.get("events", [])) >= 3, "登录审计记录可查")
     check("admin-pass-2027" not in json.dumps(audit), "审计不含口令明文")
 
+    # 6. 收货地址簿（用户域隔离 + 敏感电话脱敏 + 默认地址）
+    s, addr = act("address.add", {"receiver": "张三", "phone": "13800138000",
+                                  "detail": "上海市静安区南京西路 100 号"}, alice)
+    check(s == 200 and addr["isDefault"], "首个收货地址自动成为默认且 phone 对买家隐藏"
+          if "phone" not in addr else "首个收货地址自动成为默认")
+    check("phone" not in addr, "买家地址视图隐藏敏感电话")
+    s, addr2 = act("address.add", {"receiver": "李四", "phone": "13900139000",
+                                   "detail": "北京市朝阳区建国路 200 号"}, alice)
+    check(s == 200 and not addr2["isDefault"], "非首个地址默认不置顶")
+    s, addr_list = act("address.list", {}, alice)
+    check(s == 200 and addr_list["total"] == 2, "alice 地址簿 2 条")
+    s, bob_addr = act("address.list", {}, bob)
+    check(s == 200 and bob_addr["total"] == 0, "bob 地址簿与 alice 隔离")
+    s, adm_addr = act("address.list", {}, admin)
+    check(s == 200 and any("phone" in a for a in adm_addr["addresses"]), "管理员可见地址敏感电话")
+    s, _ = act("address.setDefault", {"id": addr2["id"]}, alice)
+    s, addr_list = act("address.list", {}, alice)
+    check(s == 200 and any(a["isDefault"] and a["id"] == addr2["id"] for a in addr_list["addresses"]),
+          "设置默认地址生效且旧默认被清除")
+    s, _ = act("address.add", {"receiver": "X", "phone": "123", "detail": "短"}, alice)
+    check(s == 400, "地址声明式规则拦截非法字段")
+
+    # 7. 优惠券（唯一券码 + 满减门槛 + 下单抵扣 + 单次核销）
+    s, _ = act("coupon.create", {"code": "SAVE1000", "discount_cents": 1000, "min_spend_cents": 10000}, admin)
+    check(s == 200, "管理员发放优惠券")
+    s, _ = act("coupon.create", {"code": "SAVE1000", "discount_cents": 500, "min_spend_cents": 0}, admin)
+    check(s == 400, "重复券码被唯一约束拒绝")
+    s, _ = act("coupon.create", {"code": "BAD", "discount_cents": 0, "min_spend_cents": 0}, admin)
+    check(s == 400, "优惠券声明式规则拦截 discount=0")
+    s, _ = act("coupon.create", {"code": "SAVE1000", "discount_cents": 1000, "min_spend_cents": 0}, alice)
+    check(s == 400, "买家不可发放优惠券")
+    s, clist = act("coupon.list", {}, alice)
+    check(s == 200 and any(c["code"] == "SAVE1000" and c["status"] == "ACTIVE" for c in clist["coupons"]),
+          "买家可查看在售优惠券")
+    check(act("cart.add", {"productId": 1, "quantity": 1}, alice)[0] == 200, "为优惠券下单加购")
+    s, o3 = act("order.create", {"addressId": addr2["id"], "couponCode": "SAVE1000"}, alice)
+    check(s == 200 and o3.get("discountCents") == 1000 and o3["totalCents"] == price1 - 1000,
+          "地址ID + 优惠券下单：满减抵扣与地址簿联动正确")
+    s, clist = act("coupon.list", {}, admin)
+    check(s == 200 and any(c["code"] == "SAVE1000" and c["status"] == "DISABLED" for c in clist["coupons"]),
+          "优惠券单次使用后自动停用")
+    check(act("order.pay", {"id": o3["id"]}, alice)[0] == 200, "优惠券订单支付成功")
+
+    # 8. 商品评价（已购完成订单 + 评分规则 + 一对多关系 + 评分统计）
+    s, _ = act("review.create", {"productId": 1, "orderId": o3["id"], "rating": 5, "comment": "很好用"}, alice)
+    check(s == 400, "未完成订单不可评价")
+    s, _ = act("review.create", {"productId": 1, "orderId": oid2, "rating": 6, "comment": "超赞"}, alice)
+    check(s == 400, "评分声明式规则拦截 rating=6")
+    s, _ = act("review.create", {"productId": 2, "orderId": oid2, "rating": 5, "comment": "未购买商品"}, alice)
+    check(s == 400, "只能评价订单中实际购买的商品")
+    s, rev = act("review.create", {"productId": 1, "orderId": oid2, "rating": 5, "comment": "音质出色，续航给力"}, alice)
+    check(s == 200 and rev["rating"] == 5, "已完成订单商品评价成功")
+    s, _ = act("review.create", {"productId": 1, "orderId": oid2, "rating": 4, "comment": "重复评价"}, alice)
+    check(s == 400, "同一订单商品不可重复评价")
+    s, rlist = act("review.list", {"productId": 1}, alice)
+    check(s == 200 and rlist["total"] >= 1, "商品评价列表按 product_id 过滤（二级索引下推）")
+    s, rstats = act("review.stats", {"productId": 1}, alice)
+    check(s == 200 and rstats["reviewCount"] >= 1 and 1 <= rstats["avgRating"] <= 5,
+          "商品评分统计与平均分正确")
+    s, rel_reviews = req("GET", "/api/t_product/1/reviews", token=admin)
+    check(s == 200 and isinstance(rel_reviews, list) and len(rel_reviews) >= 1,
+          "商品→评价一对多关系端点可用")
+
+    # 9. 退款 / 售后（状态机 + 幂等防重 + 管理员审批恢复库存）
+    s, rf = act("refund.apply", {"orderId": o3["id"], "reason": "尺寸不合适申请退货"}, alice)
+    check(s == 200 and rf["status"] == "PENDING", "买家对已支付订单申请退款")
+    s, _ = act("refund.apply", {"orderId": o3["id"], "reason": "重复申请"}, alice)
+    check(s == 400, "同一订单不可重复提交待处理退款")
+    s, _ = act("refund.decide", {"id": rf["id"], "decision": "APPROVED"}, alice)
+    check(s == 400, "买家不可审批退款")
+    s, _ = act("refund.decide", {"id": rf["id"], "decision": "APPROVED"}, admin)
+    check(s == 200, "管理员批准退款")
+    s, _ = act("refund.decide", {"id": rf["id"], "decision": "REJECTED"}, admin)
+    check(s == 400, "已处理退款不可重复审批（幂等防重）")
+    s, order_after = act("order.detail", {"id": o3["id"]}, alice)
+    check(s == 200 and order_after["status"] == "CANCELLED", "退款批准后订单置为 CANCELLED")
+    s, rf_rel = req("GET", "/api/t_order/%d/refunds" % o3["id"], token=admin)
+    check(s == 200 and isinstance(rf_rel, list) and len(rf_rel) >= 1, "订单→退款一对多关系端点可用")
+    s, _ = act("review.create", {"productId": 1, "orderId": o3["id"], "rating": 3, "comment": "取消后不可评"}, alice)
+    check(s == 400, "已取消订单不可评价")
+    s, rflist = act("refund.list", {}, alice)
+    check(s == 200 and rflist["total"] >= 1, "买家退款列表仅见本人申请")
+
     print("ALL_CHECKS_PASSED (%d assertions)" % COUNT)
 
 

@@ -27,6 +27,9 @@
         {"field": "stock", "min": 0, "max": 1000000},
         {"field": "sku", "minLength": 2, "maxLength": 40},
         {"field": "name", "minLength": 2, "maxLength": 120}
+      ],
+      "relations": [
+        {"name": "reviews", "childModel": "Review", "childForeignKey": "product_id"}
       ]
     },
     {
@@ -62,6 +65,8 @@
         {"name": "product_count", "type": "LONG", "required": true, "label": "商品件数"},
         {"name": "total_cents", "type": "LONG", "required": true, "label": "订单总额(分)"},
         {"name": "address", "type": "STRING", "required": true, "label": "收货地址"},
+        {"name": "coupon_code", "type": "STRING", "nullable": true, "label": "使用的优惠券码"},
+        {"name": "discount_cents", "type": "LONG", "nullable": true, "label": "优惠金额(分)"},
         {"name": "created_at", "type": "LONG", "required": true, "label": "下单时间"},
         {"name": "paid_at", "type": "LONG", "nullable": true, "label": "支付时间"},
         {"name": "closed_at", "type": "LONG", "nullable": true, "label": "关闭时间"}
@@ -73,7 +78,8 @@
         {"field": "address", "minLength": 2, "maxLength": 200}
       ],
       "relations": [
-        {"name": "items", "childModel": "OrderItem", "childForeignKey": "order_id"}
+        {"name": "items", "childModel": "OrderItem", "childForeignKey": "order_id"},
+        {"name": "refunds", "childModel": "Refund", "childForeignKey": "order_id"}
       ]
     },
     {
@@ -97,6 +103,94 @@
         {"field": "quantity", "min": 1, "max": 99},
         {"field": "unit_price_cents", "min": 1},
         {"field": "subtotal_cents", "min": 1}
+      ]
+    },
+    {
+      "name": "Review",
+      "version": 1,
+      "tenantScoped": true,
+      "dataPermField": "user_id",
+      "cacheTtlSec": 0,
+      "fields": [
+        {"name": "id", "type": "LONG", "primaryKey": true},
+        {"name": "tenant_id", "type": "STRING", "required": true},
+        {"name": "user_id", "type": "STRING", "required": true, "label": "评价人"},
+        {"name": "product_id", "type": "LONG", "required": true, "indexed": true, "label": "商品ID"},
+        {"name": "order_id", "type": "LONG", "nullable": true, "label": "订单ID"},
+        {"name": "rating", "type": "LONG", "required": true, "label": "评分(1~5)"},
+        {"name": "comment", "type": "STRING", "required": true, "label": "评价内容"},
+        {"name": "created_at", "type": "LONG", "required": true, "label": "评价时间"}
+      ],
+      "rules": [
+        {"field": "rating", "min": 1, "max": 5},
+        {"field": "comment", "minLength": 2, "maxLength": 500}
+      ]
+    },
+    {
+      "name": "Coupon",
+      "version": 1,
+      "tenantScoped": true,
+      "dataPermField": "owner_user_id",
+      "cacheTtlSec": 0,
+      "fields": [
+        {"name": "id", "type": "LONG", "primaryKey": true},
+        {"name": "tenant_id", "type": "STRING", "required": true},
+        {"name": "owner_user_id", "type": "STRING", "required": true, "label": "发放管理员"},
+        {"name": "code", "type": "STRING", "required": true, "unique": true, "label": "券码"},
+        {"name": "discount_cents", "type": "LONG", "required": true, "label": "抵扣(分)"},
+        {"name": "min_spend_cents", "type": "LONG", "required": true, "label": "满减门槛(分)"},
+        {"name": "status", "type": "STRING", "required": true, "label": "状态"},
+        {"name": "created_at", "type": "LONG", "required": true, "label": "创建时间"}
+      ],
+      "rules": [
+        {"field": "code", "minLength": 3, "maxLength": 40},
+        {"field": "discount_cents", "min": 1},
+        {"field": "min_spend_cents", "min": 0},
+        {"field": "status", "enum": ["ACTIVE", "DISABLED"]}
+      ]
+    },
+    {
+      "name": "Address",
+      "version": 1,
+      "tenantScoped": true,
+      "dataPermField": "user_id",
+      "cacheTtlSec": 0,
+      "fields": [
+        {"name": "id", "type": "LONG", "primaryKey": true},
+        {"name": "tenant_id", "type": "STRING", "required": true},
+        {"name": "user_id", "type": "STRING", "required": true, "label": "地址所有者"},
+        {"name": "receiver", "type": "STRING", "required": true, "label": "收件人"},
+        {"name": "phone", "type": "STRING", "required": true, "sensitive": true, "label": "联系电话"},
+        {"name": "detail", "type": "STRING", "required": true, "label": "详细地址"},
+        {"name": "is_default", "type": "BOOLEAN", "required": true, "label": "默认地址"},
+        {"name": "created_at", "type": "LONG", "required": true, "label": "创建时间"}
+      ],
+      "rules": [
+        {"field": "receiver", "minLength": 2, "maxLength": 40},
+        {"field": "detail", "minLength": 4, "maxLength": 200}
+      ]
+    },
+    {
+      "name": "Refund",
+      "version": 1,
+      "tenantScoped": true,
+      "dataPermField": "user_id",
+      "cacheTtlSec": 0,
+      "fields": [
+        {"name": "id", "type": "LONG", "primaryKey": true},
+        {"name": "tenant_id", "type": "STRING", "required": true},
+        {"name": "user_id", "type": "STRING", "required": true, "label": "申请人"},
+        {"name": "order_id", "type": "LONG", "required": true, "indexed": true, "label": "订单ID"},
+        {"name": "amount_cents", "type": "LONG", "required": true, "label": "退款金额(分)"},
+        {"name": "reason", "type": "STRING", "required": true, "label": "退款原因"},
+        {"name": "status", "type": "STRING", "required": true, "label": "状态"},
+        {"name": "created_at", "type": "LONG", "required": true, "label": "申请时间"},
+        {"name": "closed_at", "type": "LONG", "nullable": true, "label": "处理时间"}
+      ],
+      "rules": [
+        {"field": "amount_cents", "min": 1},
+        {"field": "reason", "minLength": 2, "maxLength": 200},
+        {"field": "status", "enum": ["PENDING", "APPROVED", "REJECTED"]}
       ]
     }
   ]
