@@ -3,6 +3,11 @@
 所有重要变更按版本归档。版本策略见 `逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md` §2.4：
 内核 API 破坏性变更升主版本，新增 SPI 与非破坏性能力升次版本，修复升修订号。
 
+## 修复 · GitHub CI 编译失败（2027-01-02）
+
+- 根因：`.gitignore` 中 `data/` 为任意层级匹配，误忽略 `framework-spi/.../spi/data/` 下 6 个 Java 源文件（`RecordChecks`、`RecordOperation`、`RecordQueries`、`RecordQuery`、`RecordQueryResult`、`SequencerPort`），导致本地构建正常而 CI 检出缺文件编译失败。
+- 修复：`.gitignore` 改为根目录限定 `/data/`、`/dist/`；补提交 6 个 SPI 源文件；CI 新增 `Gitignore source guard` 防止源码包再次被忽略。
+
 ## 文档 · 统一使用手册与文档整理（2027-01-02）
 
 - 新增 `docs/MANUAL.md`：一站式使用手册（环境与安装、5 分钟上手、模型声明规范、业务动作与并发/事务范式、HTTP API 契约、身份权限与安全基线、存储选型、稳定性与治理、部署运维、验收排障、文档地图），按角色给出阅读路径。

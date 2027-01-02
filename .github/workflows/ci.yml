@@ -25,6 +25,13 @@ jobs:
         run: bash scripts/check-project-numbers.sh
       - name: Sanitization guard
         run: bash scripts/check-sanitize.sh
+      - name: Gitignore source guard
+        run: |
+          if git check-ignore -q framework-spi/src/main/java/io/github/xiaoyi0424/hyperflow/spi/data/RecordQuery.java; then
+            echo "ERROR: .gitignore must not ignore source packages such as .../spi/data/" >&2
+            exit 1
+          fi
+          echo "Gitignore source guard passed"
       - name: Dependency license guard
         run: |
           mvn -B dependency:tree -DoutputFile=/tmp/deps.txt

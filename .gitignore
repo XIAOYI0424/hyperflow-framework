@@ -26,9 +26,9 @@ desktop.ini
 *.tmp
 logs/
 
-# Build artifacts & runtime data
-dist/
-data/
+# Build artifacts & runtime data (根目录限定，避免误伤源码包 .../spi/data/)
+/dist/
+/data/
 examples/*/classes/
 
 # WorkBuddy project data (not part of framework sources)
