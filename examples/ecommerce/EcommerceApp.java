@@ -1127,7 +1127,7 @@ public final class EcommerceApp {
             out.put("receiver", a.get("receiver"));
             out.put("detail", a.get("detail"));
             out.put("isDefault", Boolean.TRUE.equals(a.get("is_default")));
-            if (isAdmin(ctx)) {
+            if (seesSensitive(ctx)) {
                 out.put("phone", a.get("phone"));
             }
             return out;
@@ -1239,7 +1239,7 @@ public final class EcommerceApp {
             out.put("status", p.get("status"));
             out.put("description", p.get("description") == null ? "" : p.get("description"));
             out.put("createdAt", asLong(p.get("created_at")));
-            if (isAdmin(ctx)) {
+            if (seesSensitive(ctx)) {
                 out.put("costPriceCents", asLong(p.get("cost_price_cents")));
             }
             return out;
@@ -1325,6 +1325,11 @@ public final class EcommerceApp {
 
         private static boolean isAdmin(BizContext ctx) {
             return "all".equals(ctx.attributes().get("hf.dataPerm"));
+        }
+
+        /** 敏感列（成本价/联系电话）仅对 columns:all 身份可见：运营(data:all)与买家均不可见。 */
+        private static boolean seesSensitive(BizContext ctx) {
+            return "all".equals(ctx.attributes().get("hf.columnPerm"));
         }
 
         private static void requireAdmin(BizContext ctx) {

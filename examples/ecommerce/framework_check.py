@@ -96,7 +96,7 @@ def main():
     check(req("GET", "/auth/users")[0] == 401, "用户目录无令牌 401")
     check(req("GET", "/auth/users", token=alice)[0] == 403, "买家读用户目录 403")
     s, users = req("GET", "/auth/users", token=admin)
-    check(s == 200 and len(users.get("users", [])) == 3, "管理员读取用户目录 3 人")
+    check(s == 200 and len(users.get("users", [])) == 6, "管理员读取用户目录 6 人")
     check(all("passwordHash" not in u and "token" not in u for u in users["users"]),
           "用户摘要不回显口令哈希与令牌")
     s, audit = req("GET", "/auth/audit", token=admin)

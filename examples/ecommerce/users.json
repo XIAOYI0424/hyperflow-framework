@@ -23,6 +23,30 @@
       "roles": ["buyer"],
       "permissions": ["data:self"],
       "passwordHash": "pbkdf2-sha256:120000:veABeb9f2yYiS2iGXgr38Q==:PcQwRa1ybf8PqCPms4TYtSiQQuPLtkUBqG3qCtc457A="
+    },
+    {
+      "token": "ec-ops-token",
+      "userId": "ops",
+      "tenantId": "t1",
+      "roles": ["operator"],
+      "permissions": ["data:all"],
+      "passwordHash": "pbkdf2-sha256:120000:WPckFpmTEwA4QkympkPKCQ==:/UTADvKS8BxJDzqM9MDuOGthWO0cGt3k9Wd4xNjKewM="
+    },
+    {
+      "token": "ec-t2admin-token",
+      "userId": "t2admin",
+      "tenantId": "t2",
+      "roles": ["admin"],
+      "permissions": ["data:all", "columns:all"],
+      "passwordHash": "pbkdf2-sha256:120000:aD56GdbtnupEs037yltAgQ==:o/TYH4A9UQNXA5l1/mw7jjqmanDfLMqGmnUz/TY/BnM="
+    },
+    {
+      "token": "ec-t2buyer-token",
+      "userId": "t2buyer",
+      "tenantId": "t2",
+      "roles": ["buyer"],
+      "permissions": ["data:self"],
+      "passwordHash": "pbkdf2-sha256:120000:5uuOLDeKdTyUrDNdhZzbzQ==:Xb4v5Bi9YybTPEWJOHh7/q4aMM+e3xZ6LwHQgibE57k="
     }
   ]
 }

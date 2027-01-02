@@ -64,7 +64,7 @@ def main():
     check(req("GET", "/auth/users")[0] == 401, "用户目录无令牌 401")
     check(req("GET", "/auth/users", token=alice)[0] == 403, "买家读取用户目录 403")
     s, users = req("GET", "/auth/users", token=admin)
-    check(s == 200 and len(users.get("users", [])) == 3, "管理员读取用户目录 3 人")
+    check(s == 200 and len(users.get("users", [])) == 6, "管理员读取用户目录 6 人（双租户+运营角色）")
     check(all("token" not in u and "passwordHash" not in u for u in users["users"]),
           "用户摘要不回显令牌与口令哈希")
 
@@ -260,6 +260,43 @@ def main():
     check(s == 400, "已取消订单不可评价")
     s, rflist = act("refund.list", {}, alice)
     check(s == 200 and rflist["total"] >= 1, "买家退款列表仅见本人申请")
+
+    # 10. 多租户隔离 + 运营角色（列级敏感分层）
+    s, ops_login = login("ops", "ops-pass-2027")
+    check(s == 200 and "operator" in ops_login.get("roles", []), "运营角色 PBKDF2 登录成功")
+    ops = ops_login["token"]
+    s, ops_products = act("product.list", {}, ops)
+    check(s == 200 and ops_products["total"] >= 10, "运营角色可全量查看商品（data:all）")
+    check(all("costPriceCents" not in p for p in ops_products["products"]),
+          "运营角色无 columns:all 仍看不到成本价（列级敏感分层）")
+    check(req("GET", "/auth/users", token=ops)[0] == 403, "运营角色不可读取用户目录（非 admin 角色）")
+    s, ops_create = act("product.create", {"sku": "SKU-OPS-1", "name": "运营新建商品", "category": "HOME",
+                                            "price_cents": 9900, "stock": 5}, ops)
+    check(s == 200, "运营角色可管理商品（data:all）")
+    s, t2_login = login("t2admin", "t2admin-pass-2027")
+    check(s == 200 and t2_login.get("tenantId") == "t2", "第二租户 t2 管理员登录成功")
+    t2admin = t2_login["token"]
+    s, t2_seed = act("shop.seedDemo", {}, t2admin)
+    check(s == 200 and t2_seed["seeded"] == 10, "t2 租户独立种子 10 件商品")
+    s, t2_list = act("product.list", {}, t2admin)
+    check(s == 200 and t2_list["total"] == 10, "t2 商品目录仅本租户 10 件")
+    check(all("costPriceCents" in p for p in t2_list["products"]), "t2 管理员可见成本价（columns:all）")
+    s, alice_list = act("product.list", {}, alice)
+    t1_ids = {p["id"] for p in alice_list["products"]}
+    t2_ids = {p["id"] for p in t2_list["products"]}
+    check(s == 200 and not (t1_ids & t2_ids) and len(t2_ids) == 10,
+          "t1/t2 商品目录租户隔离（记录 ID 无交集）")
+    s, t2buyer_login = login("t2buyer", "t2buyer-pass-2027")
+    t2buyer = t2buyer_login["token"]
+    s, t2_p = act("product.detail", {"id": t2_list["products"][0]["id"]}, t2buyer)
+    t2_pid = t2_p["id"]
+    check(act("cart.add", {"productId": t2_pid, "quantity": 1}, t2buyer)[0] == 200, "t2 买家加购本租户商品")
+    s, t2_order = act("order.create", {"address": "t2 租户内测试地址"}, t2buyer)
+    check(s == 200 and t2_order["status"] == "CREATED", "t2 买家下单成功")
+    s, _ = act("order.pay", {"id": t2_order["id"]}, alice)
+    check(s == 400, "t1 买家无法访问/支付 t2 订单（跨租户越权拒绝）")
+    s, _ = act("product.detail", {"id": t2_pid}, alice)
+    check(s == 400, "t1 买家无法查看 t2 租户商品（租户隔离）")
 
     print("ALL_CHECKS_PASSED (%d assertions)" % COUNT)
 

@@ -7,11 +7,11 @@
 | 文件 | 说明 |
 |---|---|
 | `models.json` | 8 个模型声明：`Product`（唯一 SKU、敏感成本价、枚举分类/状态、价格/库存范围、一对多 `reviews`）、`CartItem`、`Order`（唯一订单号、一对多 `items`/`refunds`、优惠券字段）、`OrderItem`、`Review`（评分 1~5、一对多宿主）、`Coupon`（唯一券码、满减门槛）、`Address`（敏感联系电话）、`Refund`（退款状态机） |
-| `users.json` | 演示动态身份目录：admin / alice / bob 三个用户，PBKDF2WithHmacSHA256 口令哈希、角色与权限（`data:all,columns:all` vs `data:self`） |
+| `users.json` | 演示动态身份目录：6 个用户（双租户 t1/t2 + 运营角色），PBKDF2WithHmacSHA256 口令哈希、角色与权限分层（`data:all,columns:all` / `data:all`（运营，无敏感列）/ `data:self`） |
 | `EcommerceApp.java` | 纯业务服务 `ShopService`（38 个动作）+ 启动器装配 |
 | `index.html` | 单文件 Web UI：登录、商品浏览/筛选、购物车、我的订单、优惠券、收货地址、退款售后、管理后台 |
 | `smoke-test.sh` | 一键端到端验收：依次在干净实例上运行三套测试 |
-| `smoke_check.py` | 业务闭环冒烟（87 项断言，含评价/优惠券/地址/退款） |
+| `smoke_check.py` | 业务闭环冒烟（101 项断言，含评价/优惠券/地址/退款/多租户/运营角色） |
 | `framework_check.py` | 框架能力全景验收（54 项断言，8 大能力组，支持 `--json` 结构化报告） |
 | `concurrency_check.py` | 高并发库存一致性压测（多买家并发抢购，验证 CAS 无超卖） |
 
@@ -36,9 +36,12 @@ java -cp "dist/hyperflow-demo.jar;examples/ecommerce/classes" EcommerceApp 8080 
 
 | 用户 | 口令 | 角色 | 权限 |
 |---|---|---|---|
-| `admin` | `admin-pass-2027` | admin | `data:all`、`columns:all`（可见成本价、管理商品/发货/统计） |
-| `alice` | `alice-pass-2027` | buyer | `data:self`（仅自己的购物车/订单，不可见成本价） |
-| `bob` | `bob-pass-2027` | buyer | `data:self` |
+| `admin` | `admin-pass-2027` | admin | t1 · `data:all`、`columns:all`（可见成本价、管理商品/发货/统计） |
+| `alice` | `alice-pass-2027` | buyer | t1 · `data:self`（仅自己的购物车/订单，不可见成本价） |
+| `bob` | `bob-pass-2027` | buyer | t1 · `data:self` |
+| `ops` | `ops-pass-2027` | operator | t1 · `data:all`（可管理商品，无 `columns:all` 看不到成本价；非 admin 角色不可读用户目录） |
+| `t2admin` | `t2admin-pass-2027` | admin | t2 · `data:all`、`columns:all`（独立租户管理员） |
+| `t2buyer` | `t2buyer-pass-2027` | buyer | t2 · `data:self`（t2 租户买家，跨租户数据隔离） |
 
 生产部署可通过 `HYPERFLOW_USERS_FILE`、`HYPERFLOW_TLS_KEYSTORE`、`HYPERFLOW_GLOBAL_RATE_LIMIT` 环境变量启用多用户目录、HTTPS 与全局限流，无需改动任何业务代码。
 

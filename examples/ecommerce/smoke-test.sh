@@ -54,9 +54,14 @@ run_suite() {
     exit 1
   fi
   echo "=== [$name] 启动于端口 $p ==="
-  python "$script" "$p" 127.0.0.1 "$@"
+  local rc=0
+  python "$script" "$p" 127.0.0.1 "$@" || rc=$?
   kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
+  if [ "$rc" -ne 0 ]; then
+    echo "=== [$name] 失败（退出码 $rc），日志：$log.$name ===" >&2
+    exit "$rc"
+  fi
   echo "=== [$name] 通过 ==="
 }
 
