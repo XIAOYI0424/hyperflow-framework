@@ -36,43 +36,99 @@ HyperFlow 是一个**纯 JDK 21、零第三方 compile 依赖**的业务底座�
 
 ## 🏗️ 架构总览
 
+### 总体架构（全部模块与依赖方向）
+
 ```mermaid
-graph TB
-    subgraph 业务层["业务层（你只写这里）"]
-        H["BusinessHandler&lt;C,R&gt;（纯业务动作）"]
-        M["models.json（模型声明）"]
-    end
+flowchart TB
+  subgraph S1["① 业务交付层 · 只写这里（零框架注解）"]
+    direction LR
+    BIZ["models.json + BusinessHandler&lt;C,R&gt;<br/>examples/ecommerce · examples/quiz · examples/quickstart · app-sample"]
+  end
 
-    subgraph 内核["框架内核（零第三方依赖）"]
-        D["framework-domain<br/>领域模型 / 上下文 / 端口"]
-        S["framework-spi<br/>40 个扩展点"]
-        ST["framework-stability<br/>稳定性管道"]
-        C["framework-control<br/>治理内核（SLO/安全/发布/成本）"]
-        META["framework-metadata<br/>元数据 → ExecutionPlan"]
-        A["framework-action<br/>CrudEngine / 业务动作"]
-    end
+  subgraph S2["② 入口与适配层 · 端口实现"]
+    direction LR
+    AD_HTTP["framework-adapters / http<br/>HyperFlowApplication · HyperFlowServer · CrudHttpAdapter<br/>内建 TLS · 全局限流 · OpenAPI"]
+    AD_AUTH["framework-adapters / auth<br/>FileUserDirectory · PBKDF2 · 登录限流与审计"]
+    AD_STORE["framework-adapters / store<br/>File · InMemory · JDBC · Instrumented<br/>索引下推 · CAS · 批量原子写"]
+    AD_EXT["framework-adapters / 其他<br/>cache · outbox · eventbus · sequencer<br/>shutdown · observability · tenant · config"]
+    AD_PROD["framework-adapters-prod（可选 Profile）<br/>Redis RESP · Nacos · ShenYu · HTTP 事件<br/>类型化列 JDBC 分片 · 读写分离"]
+    UI["web-admin · web-demo<br/>管理界面 / RBAC 控制台 / 测试页"]
+  end
 
-    subgraph 适配层["适配层"]
-        AD["framework-adapters<br/>HTTP / 存储 / 身份 / 指标"]
-        PR["framework-adapters-prod<br/>Redis / Nacos / ShenYu / JDBC 分片"]
-        PL["framework-plugins<br/>codegen / AI-MCP"]
-    end
+  subgraph S3["③ 执行编排与插件层"]
+    direction LR
+    ACT["framework-action<br/>CrudEngine · ActionRegistry · BusinessGateway<br/>QueryGuard · 工作流 · 受理/执行分离"]
+    PLG["framework-plugins<br/>plugin-codegen · AI 交付流水线<br/>MCP Server / HTTP 传输"]
+  end
 
-    M --> META --> A
-    H --> A
-    A --> ST --> S
-    A --> D
-    AD --> S
-    PR --> S
-    PL --> S
-    C --> S
+  subgraph S4["④ 内核与治理层 · 纯 JDK 零第三方依赖"]
+    direction LR
+    META["framework-metadata<br/>模型编译 → ExecutionPlan（Fail-static）"]
+    STAB["framework-stability<br/>稳定性管道 P0~P2<br/>超时/舱壁/限流/熔断/幂等/审计/Outbox"]
+    CTRL["framework-control<br/>SLO · 错误预算 · 成本配额 · 安全合规<br/>发布编排 · 架构知识 · 混沌演练"]
+    SPI["framework-spi<br/>40 个扩展点（依赖方向收敛点）"]
+    DOM["framework-domain<br/>领域模型 · 命令 · BizContext · 结果/异常<br/>零依赖"]
+  end
 
-    style 业务层 fill:#eef6ff,stroke:#3b5bdb
-    style 内核 fill:#f4f6fb,stroke:#6b7688
-    style 适配层 fill:#f0fff4,stroke:#2f9e44
+  subgraph S5["⑤ 质量门禁与交付运维"]
+    direction LR
+    GOV["framework-governance<br/>13 条 ArchUnit 红线（含负向验证）"]
+    CI[".github/workflows/ci.yml<br/>双构建 · 文档数字/脱敏/许可证门禁"]
+    DEP["deploy/ · Dockerfile · dist/hyperflow-demo.jar<br/>K8s / Helm · JRE 21 运行"]
+  end
+
+  %% 实线：编译期依赖方向（ArchUnit 强制单向指向内核）
+  AD_HTTP --> ACT
+  AD_HTTP --> AD_AUTH
+  AD_HTTP --> UI
+  AD_STORE --> SPI
+  AD_EXT --> SPI
+  AD_AUTH --> SPI
+  AD_PROD --> SPI
+  PLG --> META
+  PLG --> SPI
+  ACT --> META
+  ACT --> STAB
+  ACT --> SPI
+  META --> SPI
+  STAB --> SPI
+  CTRL --> SPI
+  SPI --> DOM
+
+  %% 虚线：运行时装配 / 调用与门禁
+  BIZ -.->|模型声明 + 业务类经启动器接入| AD_HTTP
+  AD_HTTP -.->|HTTP 请求经稳定性管道| ACT
+  ACT -.->|RecordStorePort| AD_STORE
+  ACT -.->|可选生产端口| AD_PROD
+  CI -.->|CI 门禁| GOV
+  GOV -.->|静态校验全部模块| SPI
+  DEP -.->|单 jar 交付| AD_HTTP
+
+  style S1 fill:#eef6ff,stroke:#3b5bdb
+  style S2 fill:#f0fff4,stroke:#2f9e44
+  style S3 fill:#fff9e6,stroke:#e67700
+  style S4 fill:#f4f6fb,stroke:#6b7688
+  style S5 fill:#f8f0fc,stroke:#862e9c
 ```
 
-**依赖铁律**（ArchUnit 13 条红线强制，含负向验证）：业务层仅允许依赖 `domain` / `spi`；`domain` 零第三方依赖；模块之间无环；核心模块不得反向依赖 prod 适配器或绕过稳定性管道。
+> 实线 = 编译期依赖方向（ArchUnit 13 条红线强制单向指向内核）；虚线 = 运行时装配/调用与门禁；`framework-adapters-prod` 仅在 `-Pprod-adapters` 可选 Profile 下启用。
+
+### 运行时请求与数据流
+
+```mermaid
+flowchart LR
+  REQ["HTTP 请求<br/>Bearer 令牌 / X-Request-Id"] --> GATE["TLS · 全局限流 · 认证<br/>TokenVerifier / FileUserDirectory"]
+  GATE --> PIPE["稳定性管道<br/>超时 · 舱壁 · 限流 · 熔断 · 幂等 · 审计"]
+  PIPE --> ROUTE{"路由分发"}
+  ROUTE -->|"/api/{table}"| CRUD["CrudEngine<br/>租户/行/列权限 · 规则校验 · 唯一约束<br/>下推候选逐条复核 · 敏感字段脱敏"]
+  ROUTE -->|"/actions/{name}"| HANDLER["BusinessHandler 纯业务<br/>BusinessGateway 受治理查询/校验"]
+  ROUTE -->|"/auth/*"| AUTH["口令登录 · 用户管控 · 登录审计"]
+  CRUD --> STORE["RecordStorePort<br/>File / InMemory / JDBC / 类型化列<br/>分片 · 读写分离 · Instrumented"]
+  HANDLER --> STORE
+  STORE --> OBS["/metrics · /health/live · /health/ready<br/>优雅停机 drain"]
+```
+
+**依赖铁律**（ArchUnit 13 条红线强制，含负向验证）：`domain` 零第三方依赖；`spi` 只依赖 `domain`；`stability`/`metadata`/`control` 只依赖 `spi`/`domain`；`action` 可依赖 `spi`/`domain`/`stability`/`metadata`；`adapters` 负责装配实现并依赖内核；`plugins` 仅依赖 `spi`/`domain`/`metadata` 且 AI/MCP 必须经 `McpGovernance` 进入同一管道；模块无环，核心不得反向依赖 prod 适配器。
 
 ---
 
