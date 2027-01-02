@@ -10,6 +10,7 @@
 
 HyperFlow 是一个**纯 JDK 21、零第三方 compile 依赖**的业务底座：你只需交付「模型声明 `models.json`」与「纯业务动作 `BusinessHandler`」，框架自动提供 CRUD / REST / OpenAPI、多租户与行/列级权限、敏感字段脱敏、声明式校验、唯一约束与一对多关系、查询下推、批量原子写与 CAS 乐观锁、动态身份与登录限流审计、HTTPS 与全局限流、稳定性管道、可观测性与优雅停机。
 
+- **使用手册（开发 / 部署 / 运维 / 排障）**：[`docs/MANUAL.md`](docs/MANUAL.md)
 - 定位与设计：[`逻辑文档/20261229_通用高并发业务快速开发开源框架方案.md`](逻辑文档/20261229_通用高并发业务快速开发开源框架方案.md)
 - 快速开始（5 分钟跑起来）：[`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md)
 - 解耦与稳定性优先设计：[`逻辑文档/20261229_解耦与稳定性优先架构设计.md`](逻辑文档/20261229_解耦与稳定性优先架构设计.md)
@@ -170,12 +171,12 @@ mvn archetype:generate \
 | [`examples/quiz`](examples/quiz/README.md) | 在线答题系统：题库/组卷/答题/判分/草稿/错题本/排行/统计/多租户/角色权限 | 81 项业务冒烟 + 56 项框架全景 + 并发一致性 + 25 项生产运维 + 重启持久化 |
 | [`examples/ecommerce`](examples/ecommerce/README.md) | 网络电商系统：商品/购物车/下单/支付履约/评价/优惠券/地址/退款/多租户/运营角色/超时关单/分页/物流 | 115 项业务冒烟 + 59 项框架全景 + 高并发压测 + 24 项生产运维 + 重启持久化 |
 
-电商示例一键验收（三套件各在干净实例上运行，互不污染）：
+两个完整示例均提供一键 5 组验收（各在干净实例上运行，互不污染）：
 
 ```bash
-bash examples/ecommerce/smoke-test.sh
-# => smoke_check.py (87) + framework_check.py (54) + concurrency_check.py (高并发无超卖)
-# => ECOMMERCE_ALL_SUITES_OK
+bash examples/ecommerce/smoke-test.sh   # 115 业务 + 59 框架 + 并发 + 24 生产运维 + 9 重启持久化
+bash examples/quiz/smoke-test.sh        # 81 业务 + 56 框架 + 并发 + 25 生产运维 + 7 重启持久化
+# => ECOMMERCE_ALL_SUITES_OK / QUIZ_ALL_SUITES_OK
 ```
 
 ---
@@ -196,8 +197,7 @@ mvn -B verify                      # 默认构建：268 项测试 + ArchUnit 红
 mvn -B verify -Pprod-adapters      # 生产 Profile：297 项测试
 bash scripts/check-test-counts.sh  # 文档测试数一致性
 bash scripts/check-project-numbers.sh  # 模块/SPI/端口/红线/测试数一致性
-bash scripts/check-sanitize.sh         # 脱敏门禁：内网 IP/SSH 端口/个人路径/私钥/真实令牌
-```
+bash scripts/check-sanitize.sh         # 脱敏门禁：内网 IP/SSH 端口/个人路径/私钥/真实令牌```
 
 | 质量门禁 | 标准 |
 |---|---|
@@ -249,7 +249,8 @@ bash scripts/check-sanitize.sh         # 脱敏门禁：内网 IP/SSH 端口/个
 
 ## 📚 文档导航
 
-- 逻辑文档索引（80+ 篇）：[`逻辑文档/INDEX.md`](逻辑文档/INDEX.md)
+- **使用手册（推荐入口）**：[`docs/MANUAL.md`](docs/MANUAL.md)
+- 逻辑文档索引（84 篇）：[`逻辑文档/INDEX.md`](逻辑文档/INDEX.md)
 - 快速开始：[`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md)
 - 管理界面：[`web-admin/README.md`](web-admin/README.md) ｜ 测试页：[`web-demo/README.md`](web-demo/README.md) ｜ 脚手架：[`archetype/README.md`](archetype/README.md)
 - 变更日志：[`CHANGELOG.md`](CHANGELOG.md)

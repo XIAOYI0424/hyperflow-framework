@@ -9,8 +9,9 @@ patterns+='|(ssh -p [0-9]+|[A-Za-z]:[/\\]Users[/\\]|[A-Za-z]:[/\\]15936[/\\]|/15
 patterns+='|(BEGIN [A-Z ]*PRIVATE KEY|hf-[0-9a-f]{40,}|ghp_[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{20,})'
 patterns+='|([A-Za-z0-9._%+-]+@(qq\.com|163\.com|gmail\.com|foxmail\.com))'
 
-# 10.0.0.1 为测试夹具中的通用占位上游地址，排除后再做门禁判定
-if hits=$(git ls-files -z | xargs -0 grep -InE "$patterns" 2>/dev/null | grep -v '10\.0\.0\.1' || true); then
+# 排除：10.0.0.1 为测试夹具占位上游地址；本脚本自身包含脱敏正则字面量
+if hits=$(git ls-files -z | xargs -0 grep -InE "$patterns" 2>/dev/null \
+    | grep -v '10\.0\.0\.1' | grep -v '^scripts/check-sanitize.sh:' || true); then
   if [ -n "$hits" ]; then
     echo "ERROR: 检测到疑似本机/内网环境信息或真实凭据，推送前必须脱敏：" >&2
     echo "$hits" | head -30 >&2
