@@ -78,6 +78,7 @@ public final class EcommerceApp {
                 .withAction("order.detail", shop::orderDetail)
                 .withAction("order.myOrders", shop::myOrders)
                 .withAction("order.stats", shop::orderStats)
+                .withAction("order.closeExpired", shop::closeExpiredOrders)
                 .withAction("review.create", shop::reviewCreate)
                 .withAction("review.list", shop::reviewList)
                 .withAction("review.stats", shop::reviewStats)
@@ -610,7 +611,50 @@ public final class EcommerceApp {
 
         public Map<String, Object> shipOrder(JsonCommand cmd, BizContext ctx) {
             requireAdmin(ctx);
-            return transitionOrder(cmd.requiredLong("id"), "PAID", "SHIPPED", ctx);
+            long id = cmd.requiredLong("id");
+            Map<String, Object> order = requireOwned(O, id, ctx);
+            if (!"PAID".equals(order.get("status"))) {
+                throw new IllegalArgumentException("仅 PAID 订单可执行此操作，当前状态: " + order.get("status"));
+            }
+            String trackingNo = cmd.string("trackingNo");
+            if (trackingNo == null || trackingNo.isBlank()) {
+                trackingNo = "TRK-" + id + "-" + (System.currentTimeMillis() % 100000);
+            }
+            if (trackingNo.length() < 4 || trackingNo.length() > 40) {
+                throw new IllegalArgumentException("物流单号长度必须在 4~40 之间");
+            }
+            order.put("status", "SHIPPED");
+            order.put("tracking_no", trackingNo);
+            casStore(O, id, order, ctx, 3);
+            return orderView(order);
+        }
+
+        /** 生产化：管理员批量关闭超时未支付订单并释放库存（默认 30 分钟，可传 maxAgeSeconds 覆盖）。 */
+        public Map<String, Object> closeExpiredOrders(JsonCommand cmd, BizContext ctx) {
+            requireAdmin(ctx);
+            long maxAgeSeconds = cmd.body().get("maxAgeSeconds") == null
+                    ? 1800L : asLong(cmd.body().get("maxAgeSeconds"));
+            long now = System.currentTimeMillis();
+            List<Long> closed = new ArrayList<>();
+            for (Map<String, Object> order : listTenant(O, ctx)) {
+                if (!"CREATED".equals(order.get("status"))) {
+                    continue;
+                }
+                long createdAt = asLong(order.get("created_at"));
+                if (now - createdAt < maxAgeSeconds * 1000L) {
+                    continue;
+                }
+                long id = asLong(order.get("id"));
+                Map<String, Object> updated = new LinkedHashMap<>(order);
+                updated.put("status", "CANCELLED");
+                updated.put("closed_at", now);
+                casStore(O, id, updated, ctx, 3);
+                for (Map<String, Object> item : itemsOfOrder(id, ctx)) {
+                    restoreStock(asLong(item.get("product_id")), asLong(item.get("quantity")), ctx);
+                }
+                closed.add(id);
+            }
+            return Map.of("closed", closed.size(), "orderIds", closed);
         }
 
         public Map<String, Object> completeOrder(JsonCommand cmd, BizContext ctx) {
@@ -631,23 +675,45 @@ public final class EcommerceApp {
         }
 
         public Map<String, Object> myOrders(JsonCommand cmd, BizContext ctx) {
+            String status = cmd.string("status");
+            int pageNo = (int) asLong(cmd.body().get("pageNo"));
+            int pageSize = (int) asLong(cmd.body().get("pageSize"));
             BusinessGateway gw = gateway;
             List<Map<String, Object>> orders = new ArrayList<>();
+            long total;
             if (gw != null) {
-                RecordQueryResult result = gw.query("Order", RecordQuery.none()
+                RecordQuery query = RecordQuery.none()
                         .withFilter("user_id", ctx.userId())
-                        .withOrder(RecordQuery.Order.desc("created_at")), ctx);
+                        .withOrder(RecordQuery.Order.desc("created_at"));
+                if (status != null && !status.isBlank()) {
+                    query = query.withFilter("status", status);
+                }
+                if (pageNo > 0 && pageSize > 0) {
+                    query = query.page(pageNo, pageSize);
+                }
+                RecordQueryResult result = gw.query("Order", query, ctx);
                 orders.addAll(result.items());
+                total = result.total();
             } else {
-                orders.addAll(listTenant(O, ctx));
-                orders.removeIf(r -> !Objects.equals(String.valueOf(r.get("user_id")), ctx.userId()));
+                for (Map<String, Object> r : listTenant(O, ctx)) {
+                    if (Objects.equals(String.valueOf(r.get("user_id")), ctx.userId())
+                            && (status == null || status.isBlank() || status.equals(r.get("status")))) {
+                        orders.add(r);
+                    }
+                }
                 orders.sort(Comparator.comparingLong((Map<String, Object> r) -> asLong(r.get("created_at"))).reversed());
+                total = orders.size();
+                if (pageNo > 0 && pageSize > 0) {
+                    int from = Math.min((pageNo - 1) * pageSize, orders.size());
+                    int to = Math.min(from + pageSize, orders.size());
+                    orders = new ArrayList<>(orders.subList(from, to));
+                }
             }
             List<Map<String, Object>> out = new ArrayList<>();
             for (Map<String, Object> order : orders) {
                 out.add(orderView(order));
             }
-            return Map.of("orders", out, "total", out.size());
+            return Map.of("orders", out, "total", total);
         }
 
         public Map<String, Object> orderStats(JsonCommand cmd, BizContext ctx) {
@@ -1273,6 +1339,9 @@ public final class EcommerceApp {
             if (order.get("coupon_code") != null && !String.valueOf(order.get("coupon_code")).isBlank()) {
                 out.put("couponCode", order.get("coupon_code"));
                 out.put("discountCents", asLong(order.get("discount_cents")));
+            }
+            if (order.get("tracking_no") != null && !String.valueOf(order.get("tracking_no")).isBlank()) {
+                out.put("trackingNo", order.get("tracking_no"));
             }
             out.put("createdAt", asLong(order.get("created_at")));
             out.put("paidAt", asLong(order.get("paid_at")));

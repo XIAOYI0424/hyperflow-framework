@@ -240,6 +240,27 @@ def main():
     codes = [act("product.detail", {"id": 2}, alice)[0] for _ in range(20)]
     check(all(c == 200 for c in codes), "连续 20 次受治理请求全部 200（无抖动/5xx）")
 
+    # 9. 幂等重放（X-Request-Id 防重复提交，生产高频场景）
+    group("9. 幂等重放（IdempotencyStage 按 X-Request-Id 防重）")
+    s, p2_before = act("product.detail", {"id": 2}, alice)
+    stock2 = p2_before["stock"]
+    check(act("cart.add", {"productId": 2, "quantity": 1}, alice)[0] == 200, "幂等测试加购商品 2")
+    idem_create = {"X-Request-Id": "fw-idem-create-1001"}
+    s1, first = act("order.create", {"address": "幂等下单地址"}, alice, idem_create)
+    s2, second = act("order.create", {"address": "幂等下单地址"}, alice, idem_create)
+    check(s1 == 200 and s2 == 200 and first["id"] == second["id"],
+          "相同 X-Request-Id 重复下单返回同一订单（不重复建单）")
+    s, p2_after = act("product.detail", {"id": 2}, alice)
+    check(p2_after["stock"] == stock2 - 1, "幂等重放不重复扣减库存（仅扣 1 件）")
+    idem_order = first["id"]
+    pay_headers = {"X-Request-Id": "fw-idem-pay-2001"}
+    s1, pay1 = act("order.pay", {"id": idem_order}, alice, pay_headers)
+    s2, pay2 = act("order.pay", {"id": idem_order}, alice, pay_headers)
+    check(s1 == 200 and s2 == 200 and pay1.get("status") == "PAID" and pay2.get("status") == "PAID",
+          "相同 X-Request-Id 重复支付幂等返回成功（首次已置 PAID）")
+    s3, _ = act("order.pay", {"id": idem_order}, alice, {"X-Request-Id": "fw-idem-pay-2002"})
+    check(s3 == 400, "不同 X-Request-Id 再次支付被状态机拒绝（非幂等请求不重放）")
+
     # 汇总输出
     print("\n=== HyperFlow 框架能力全景验收 ===")
     for name, items in GROUPS:

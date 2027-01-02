@@ -67,6 +67,7 @@
         {"name": "address", "type": "STRING", "required": true, "label": "收货地址"},
         {"name": "coupon_code", "type": "STRING", "nullable": true, "label": "使用的优惠券码"},
         {"name": "discount_cents", "type": "LONG", "nullable": true, "label": "优惠金额(分)"},
+        {"name": "tracking_no", "type": "STRING", "nullable": true, "label": "物流单号"},
         {"name": "created_at", "type": "LONG", "required": true, "label": "下单时间"},
         {"name": "paid_at", "type": "LONG", "nullable": true, "label": "支付时间"},
         {"name": "closed_at", "type": "LONG", "nullable": true, "label": "关闭时间"}

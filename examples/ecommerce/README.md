@@ -11,8 +11,8 @@
 | `EcommerceApp.java` | 纯业务服务 `ShopService`（38 个动作）+ 启动器装配 |
 | `index.html` | 单文件 Web UI：登录、商品浏览/筛选、购物车、我的订单、优惠券、收货地址、退款售后、管理后台 |
 | `smoke-test.sh` | 一键端到端验收：依次在干净实例上运行三套测试 |
-| `smoke_check.py` | 业务闭环冒烟（101 项断言，含评价/优惠券/地址/退款/多租户/运营角色） |
-| `framework_check.py` | 框架能力全景验收（54 项断言，8 大能力组，支持 `--json` 结构化报告） |
+| `smoke_check.py` | 业务闭环冒烟（115 项断言，含评价/优惠券/地址/退款/多租户/运营角色/超时关单/物流单号/订单分页） |
+| `framework_check.py` | 框架能力全景验收（59 项断言，9 大能力组，支持 `--json` 结构化报告） |
 | `concurrency_check.py` | 高并发库存一致性压测（多买家并发抢购，验证 CAS 无超卖） |
 
 ## 运行
@@ -52,7 +52,7 @@ java -cp "dist/hyperflow-demo.jar;examples/ecommerce/classes" EcommerceApp 8080 
 | 初始化 | `shop.seedDemo`（管理员，写入 10 件示例商品） |
 | 商品目录 | `product.list`（分类/关键词/排序，买家仅见在售且隐藏成本价）、`product.detail`、`product.create/update/delete/import`（管理员）、`product.stats`（管理员库存与低库存预警） |
 | 购物车 | `cart.add`（同商品自动合并数量）、`cart.update`、`cart.remove`、`cart.list`、`cart.clear` |
-| 订单 | `order.create`（购物车结算，支持 `addressId`/`couponCode`）、`order.pay`、`order.cancel`（退库存）、`order.ship`/`order.complete`（管理员履约）、`order.detail`、`order.myOrders`、`order.stats`（管理员销售统计） |
+| 订单 | `order.create`（购物车结算，支持 `addressId`/`couponCode`）、`order.pay`、`order.cancel`（退库存）、`order.ship`（可传 `trackingNo` 物流单号）/`order.complete`（管理员履约）、`order.detail`、`order.myOrders`（支持 `status` 过滤与 `pageNo/pageSize` 分页）、`order.stats`（管理员销售统计）、`order.closeExpired`（管理员关闭超时未支付订单并释放库存，`maxAgeSeconds` 默认 1800） |
 | 商品评价 | `review.create`（已完成订单限购商品、每单每商品限评一次）、`review.list`（按 `product_id` 二级索引下推）、`review.stats`（评分统计与分布） |
 | 优惠券 | `coupon.create`（管理员发放、唯一券码）、`coupon.list`、`coupon.redeem`（满减门槛校验与单次核销） |
 | 收货地址 | `address.add`（首个自动默认）、`address.list`（敏感电话按列级权限隐藏）、`address.setDefault`、`address.remove` |

@@ -298,6 +298,42 @@ def main():
     s, _ = act("product.detail", {"id": t2_pid}, alice)
     check(s == 400, "t1 买家无法查看 t2 租户商品（租户隔离）")
 
+    # 11. 生产化订单生命周期：物流单号 / 超时自动关单 / 订单状态筛选与分页
+    check(act("cart.add", {"productId": 1, "quantity": 1}, alice)[0] == 200, "为物流履约测试加购")
+    s, o4 = act("order.create", {"address": "广州市天河区物流测试路 1 号"}, alice)
+    check(s == 200 and o4["status"] == "CREATED", "创建订单四")
+    oid4 = o4["id"]
+    check(act("order.pay", {"id": oid4}, alice)[1]["status"] == "PAID", "订单四支付")
+    s, shipped = act("order.ship", {"id": oid4, "trackingNo": "SF1234567890"}, admin)
+    check(s == 200 and shipped["status"] == "SHIPPED" and shipped.get("trackingNo") == "SF1234567890",
+          "发货携带物流单号并写入订单")
+    s, _ = act("order.ship", {"id": oid4, "trackingNo": "SF1234567890"}, admin)
+    check(s == 400, "重复发货被状态机拒绝")
+    s, p1_stock_check = act("product.detail", {"id": 1}, alice)
+    check(act("cart.add", {"productId": 1, "quantity": 1}, alice)[0] == 200, "为超时关单测试加购")
+    s, o5 = act("order.create", {"address": "深圳市南山区超时测试路 2 号"}, alice)
+    oid5 = o5["id"]
+    s, p1_after_o5 = act("product.detail", {"id": 1}, alice)
+    check(p1_after_o5["stock"] == p1_stock_check["stock"] - 1, "订单五下单扣减库存")
+    s, closed = act("order.closeExpired", {"maxAgeSeconds": 0}, admin)
+    check(s == 200 and oid5 in closed.get("orderIds", []), "超时关单任务关闭未支付订单")
+    s, o5_after = act("order.detail", {"id": oid5}, alice)
+    check(s == 200 and o5_after["status"] == "CANCELLED", "超时订单状态置为 CANCELLED")
+    s, p1_restored_o5 = act("product.detail", {"id": 1}, alice)
+    check(p1_restored_o5["stock"] == p1_stock_check["stock"], "超时关单释放已扣减库存")
+    s, _ = act("order.closeExpired", {}, alice)
+    check(s == 400, "买家不可执行超时关单任务")
+    s, completed_only = act("order.myOrders", {"status": "COMPLETED"}, alice)
+    check(s == 200 and completed_only["total"] == 1
+          and all(o["status"] == "COMPLETED" for o in completed_only["orders"]),
+          "我的订单按状态筛选")
+    s, page1 = act("order.myOrders", {"pageNo": 1, "pageSize": 1}, alice)
+    check(s == 200 and len(page1["orders"]) == 1 and page1["total"] >= 4,
+          "我的订单分页返回单页且 total 为全量")
+    s, page2 = act("order.myOrders", {"pageNo": 2, "pageSize": 1}, alice)
+    check(s == 200 and len(page2["orders"]) == 1 and page2["orders"][0]["id"] != page1["orders"][0]["id"],
+          "订单分页翻页返回不同记录")
+
     print("ALL_CHECKS_PASSED (%d assertions)" % COUNT)
 
 
