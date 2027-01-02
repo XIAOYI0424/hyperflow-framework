@@ -75,6 +75,39 @@ run_suite() {
   echo "=== [$name] 通过 ==="
 }
 
-run_suite "smoke" "$port" examples/quiz/smoke_check.py
+run_suite "smoke"       "$port" examples/quiz/smoke_check.py
+run_suite "framework"   "$port" examples/quiz/framework_check.py
+run_suite "concurrency" "$port" examples/quiz/concurrency_check.py
+run_suite "production"  "$port" examples/quiz/production_check.py
 
-echo "QUIZ_SMOKE_OK"
+# 重启持久化：同一数据目录启动 → 写入数据 → 停止 → 重启 → 校验持久化与序列器不回退
+run_restart_suite() {
+  local p="$port"
+  local dir="$work/restart/data"
+  local state="$work/restart/state.json"
+  mkdir -p "$dir"
+  cp examples/quiz/users.json "$dir/users.json"
+  start_server "restart-before" "$p" "$dir"
+  local rc=0
+  python examples/quiz/production_check.py "$p" 127.0.0.1 \
+    --suite restart_setup --state "$state" || rc=$?
+  stop_server
+  if [ "$rc" -ne 0 ]; then
+    echo "=== [restart] setup 失败（退出码 $rc），日志：$log.restart-before ===" >&2
+    exit "$rc"
+  fi
+  start_server "restart-after" "$p" "$dir"
+  rc=0
+  python examples/quiz/production_check.py "$p" 127.0.0.1 \
+    --suite restart_verify --state "$state" || rc=$?
+  stop_server
+  if [ "$rc" -ne 0 ]; then
+    echo "=== [restart] verify 失败（退出码 $rc），日志：$log.restart-after ===" >&2
+    exit "$rc"
+  fi
+  echo "=== [restart] 通过 ==="
+}
+
+run_restart_suite
+
+echo "QUIZ_ALL_SUITES_OK"

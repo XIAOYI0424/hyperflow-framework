@@ -107,6 +107,8 @@ public final class QuizApp {
         static final long GRACE_MS = 5_000L;
 
         private final RecordStorePort store;
+        private final java.util.concurrent.ConcurrentHashMap<String, Object> startLocks =
+                new java.util.concurrent.ConcurrentHashMap<>();
         private final AtomicLong questionSeq;
         private final AtomicLong examSeq;
         private final AtomicLong attemptSeq;
@@ -427,6 +429,15 @@ public final class QuizApp {
             if (!"PUBLISHED".equals(exam.get("status"))) {
                 throw new IllegalArgumentException("试卷未发布或已关闭，当前状态: " + exam.get("status"));
             }
+            // 单实例内按「租户+用户+试卷」互斥，杜绝并发重复创建进行中答卷与绕过次数上限
+            Object lock = startLocks.computeIfAbsent(
+                    ctx.tenantId() + ":" + ctx.userId() + ":" + examId, k -> new Object());
+            synchronized (lock) {
+                return startExamLocked(examId, exam, ctx);
+            }
+        }
+
+        private Map<String, Object> startExamLocked(long examId, Map<String, Object> exam, BizContext ctx) {
             long now = System.currentTimeMillis();
             int usedAttempts = 0;
             for (Map<String, Object> old : listTenant(A, ctx)) {

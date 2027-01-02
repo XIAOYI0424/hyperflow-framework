@@ -444,3 +444,9 @@
 - **阶段 AW · 订单生命周期生产化**：`Order` 增 `tracking_no` 物流单号；`order.ship` 支持 `trackingNo`；新增 `order.closeExpired` 超时未支付自动关单释放库存（`maxAgeSeconds` 默认 1800）；`order.myOrders` 支持 `status` 筛选与 `pageNo/pageSize` 分页；框架验收补幂等重放组（X-Request-Id 重复下单/重复支付不重复扣库存，59 项）。
 - **阶段 AX · 生产运维与重启持久化**：新增 `production_check.py`（登录失败限流 429 + 审计、用户管控增删改密生命周期、并发重复支付幂等、`/metrics` 存储指标段，24 项）；`smoke-test.sh` 扩为 5 组（新增 `production` 与 `restart` 两段式重启持久化校验 9 项：商品/订单/库存/动态用户持久化 + 序列器不回退）；修复电商 `ShopService` 直接持有未包装存储导致动作链路无存储监控的接线缺口（统一 `InstrumentedRecordStore`）。
 - 实测：115 业务 + 59 框架 + 24 并发 + 24 生产运维 + 9 重启持久化全部通过（`ECOMMERCE_ALL_SUITES_OK`）。详见 [`逻辑文档/20270102_电商生产化增强_阶段AV至AX.md`](逻辑文档/20270102_电商生产化增强_阶段AV至AX.md)。
+
+## 答题系统完善（2027-01-02 · 阶段 BA~BC）
+
+- **阶段 BA · 动态身份与角色分级**：新增 `examples/quiz/users.json`（PBKDF2 用户目录：admin/teacher/assistant/alice/bob + 第二租户 t2admin/t2student）；`QuizApp` 接入 `FileUserDirectory` 与 `InstrumentedRecordStore`；教职（`data:all`）管理题库/试卷/统计，学生仅答题与本人记录；`question.list` 按 `columns:all` 控制敏感答案可见性（助教/学生无答案）；新增 `exam.list`（学生仅见已发布且不含题目ID）；前端支持口令登录与角色化页签；冒烟扩至 62 项。
+- **阶段 BB · 功能补全**：`Exam` 增 `max_attempts`（重考次数限制）；新增 `exam.saveDraft` 草稿自动保存与恢复（CAS、超时置 EXPIRED）、`exam.wrongBook` 错题本（错误次数/正确答案/解析/最近错误时间）、`exam.ranking` 成绩排行榜；`exam.myAttempts` 支持 `status` 筛选与分页；前端补齐草稿自动保存与恢复、错题本、排行榜、最大次数输入；冒烟扩至 81 项。
+- **阶段 BC · 测试套件与并发加固**：`exam.start` 增加每（租户+用户+试卷）互斥锁防并发重复建卷与绕过次数上限；新增 `framework_check.py`（56 项/9 组，含 H1 防伪造头、列级脱敏、批量原子写、可观测性、X-Request-Id 幂等重放）、`concurrency_check.py`（9 项：并发开考互斥/并发交卷一致/12 学生并发/限次并发）、`production_check.py`（25 项 + 重启持久化两段式 7 项）；`smoke-test.sh` 扩为 5 组套。实测 `QUIZ_ALL_SUITES_OK`。详见 [`逻辑文档/20270102_答题系统完善_阶段BA至BC.md`](逻辑文档/20270102_答题系统完善_阶段BA至BC.md)。
