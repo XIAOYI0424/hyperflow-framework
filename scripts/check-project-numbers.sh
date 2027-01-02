@@ -40,7 +40,15 @@ check "模块数" "$module_count" "$(echo "$readme_plain" | grep -oE '默认启�
 check "SPI接口数" "$spi_count" "$(echo "$readme_plain" | grep -oE '[0-9]+ 个 SPI 接口' | grep -oE '[0-9]+' | head -1 || true)"
 check "生产端口数" "$port_count" "$(echo "$readme_plain" | grep -oE '[0-9]+ 个生产端口' | grep -oE '[0-9]+' | head -1 || true)"
 check "ArchUnit规则数" "$rule_count" "$(echo "$readme_plain" | grep -oE '[0-9]+ 条 ArchUnit 架构校验规则' | grep -oE '[0-9]+' | head -1 || true)"
-check "测试数" "$test_total" "$(echo "$readme_plain" | grep -oE '默认构建共 [0-9]+ 项测试全绿' | grep -oE '[0-9]+' | head -1 || true)"
+claimed_tests=$(echo "$readme_plain" | grep -oE '默认构建共 [0-9]+ 项测试全绿' | grep -oE '[0-9]+' | head -1 || true)
+claimed_prod=$(echo "$readme_plain" | grep -oE '生产 Profile 下 [0-9]+ 项' | grep -oE '[0-9]+' | head -1 || true)
+check "测试数" "$test_total" "$claimed_tests"
+
+# 6. README 测试徽章数字（避免 "268 / 297" 这类易被误读为未全过的分数徽章）
+badge_default=$(grep -oE 'default%20tests-[0-9]+' README.md | sed -E 's/.*tests-([0-9]+)/\1/' | head -1 || true)
+badge_prod=$(grep -oE 'prod%20tests-[0-9]+' README.md | sed -E 's/.*tests-([0-9]+)/\1/' | head -1 || true)
+check "默认测试徽章" "$badge_default" "$claimed_tests"
+check "生产测试徽章" "$badge_prod" "$claimed_prod"
 
 if [ "$errors" -gt 0 ]; then
   echo "文档项目数字校验失败（${errors} 处不一致）" >&2

@@ -3,6 +3,13 @@
 所有重要变更按版本归档。版本策略见 `逻辑文档/20261230_阶段6_生产生态适配与插件市场设计.md` §2.4：
 内核 API 破坏性变更升主版本，新增 SPI 与非破坏性能力升次版本，修复升修订号。
 
+## 文档 · README 徽章与测试表述修复（2027-01-02）
+
+- 修复 README 徽章 `tests-268 / 297` 易被误读为「268/297 未全过」的问题：拆分为 `default tests-268 pass` 与 `prod tests-297 pass` 两枚明确徽章，并新增真实 GitHub Actions CI 状态徽章（替换静态 Build 徽章）。
+- 优化 README：快速开始改为跨平台 classpath 分隔符；完整示例补 `dist/hyperflow-demo.jar` 前置构建依赖；测试与质量门禁表补 CI 状态链接与脱敏门禁行，修复代码块闭合格式。
+- `scripts/check-project-numbers.sh` 新增徽章数字校验，防止 README 徽章与实际测试数漂移；`scripts/build-runnable-jar.sh` 改用 `jar -C` 直接合并编译产物，省去临时目录与批量删除。
+- 实测复核：`mvn -B verify` 268/268、`-Pprod-adapters` 297/297、电商与答题一键验收（`ECOMMERCE_ALL_SUITES_OK` / `QUIZ_ALL_SUITES_OK`）全部通过。
+
 ## 修复 · GitHub CI 编译失败（2027-01-02）
 
 - 根因：`.gitignore` 中 `data/` 为任意层级匹配，误忽略 `framework-spi/.../spi/data/` 下 6 个 Java 源文件（`RecordChecks`、`RecordOperation`、`RecordQueries`、`RecordQuery`、`RecordQueryResult`、`SequencerPort`），导致本地构建正常而 CI 检出缺文件编译失败。

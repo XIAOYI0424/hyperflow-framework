@@ -3,10 +3,11 @@
 > 通用高并发业务快速开发开源框架：**业务开发者只写纯业务逻辑，其余底座能力由框架完成**，并把稳定性作为第一优先级。
 
 [![Java](https://img.shields.io/badge/Java-21-orange)](https://openjdk.org/projects/jdk/21/)
-[![Build](https://img.shields.io/badge/build-maven-blue)](https://maven.apache.org/)
-[![Tests](https://img.shields.io/badge/tests-268%20%2F%20297-brightgreen)](https://github.com/)
+[![CI](https://github.com/XIAOYI0424/hyperflow-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/XIAOYI0424/hyperflow-framework/actions/workflows/ci.yml)
+[![Default Tests](https://img.shields.io/badge/default%20tests-268%20pass-brightgreen)](https://github.com/XIAOYI0424/hyperflow-framework/actions/workflows/ci.yml)
+[![Prod Tests](https://img.shields.io/badge/prod%20tests-297%20pass-brightgreen)](https://github.com/XIAOYI0424/hyperflow-framework/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
-[![Deps](https://img.shields.io/badge/third--party%20compile%20deps-0-informational)](https://github.com/)
+[![Deps](https://img.shields.io/badge/third--party%20compile%20deps-0-informational)](#🧪-测试与质量门禁)
 
 HyperFlow 是一个**纯 JDK 21、零第三方 compile 依赖**的业务底座：你只需交付「模型声明 `models.json`」与「纯业务动作 `BusinessHandler`」，框架自动提供 CRUD / REST / OpenAPI、多租户与行/列级权限、敏感字段脱敏、声明式校验、唯一约束与一对多关系、查询下推、批量原子写与 CAS 乐观锁、动态身份与登录限流审计、HTTPS 与全局限流、稳定性管道、可观测性与优雅停机。
 
@@ -137,12 +138,13 @@ mvn -B verify
 # 2) 打包单 jar（含全部模块 + 管理界面）
 mvn -B -DskipTests package && bash scripts/build-runnable-jar.sh
 
-# 3) 编译并启动示例应用
+# 3) 编译并启动示例应用（classpath 分隔符：Windows ';' / Linux·macOS ':'）
+SEP=":"; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) SEP=";" ;; esac
 javac --release 21 -cp dist/hyperflow-demo.jar -d examples/quickstart/classes examples/quickstart/QuickstartApp.java
-java -cp "dist/hyperflow-demo.jar;examples/quickstart/classes" QuickstartApp 8080
+java -cp "dist/hyperflow-demo.jar${SEP}examples/quickstart/classes" QuickstartApp 8080
 ```
 
-> Windows classpath 用分号 `;`，Linux/macOS 用冒号 `:`。
+> 也可用单文件源启动：`java -cp dist/hyperflow-demo.jar examples/quickstart/QuickstartApp.java 8080`（无需预编译）。
 
 **只写两样东西即可上线**：
 
@@ -171,9 +173,10 @@ mvn archetype:generate \
 | [`examples/quiz`](examples/quiz/README.md) | 在线答题系统：题库/组卷/答题/判分/草稿/错题本/排行/统计/多租户/角色权限 | 81 项业务冒烟 + 56 项框架全景 + 并发一致性 + 25 项生产运维 + 重启持久化 |
 | [`examples/ecommerce`](examples/ecommerce/README.md) | 网络电商系统：商品/购物车/下单/支付履约/评价/优惠券/地址/退款/多租户/运营角色/超时关单/分页/物流 | 115 项业务冒烟 + 59 项框架全景 + 高并发压测 + 24 项生产运维 + 重启持久化 |
 
-两个完整示例均提供一键 5 组验收（各在干净实例上运行，互不污染）：
+两个完整示例均提供一键 5 组验收（各在干净实例与独立数据目录上运行，互不污染）。**先构建单 jar**（见快速开始第 2 步），再执行：
 
 ```bash
+bash scripts/build-runnable-jar.sh      # 生成 dist/hyperflow-demo.jar（验收脚本前置依赖）
 bash examples/ecommerce/smoke-test.sh   # 115 业务 + 59 框架 + 并发 + 24 生产运维 + 9 重启持久化
 bash examples/quiz/smoke-test.sh        # 81 业务 + 56 框架 + 并发 + 25 生产运维 + 7 重启持久化
 # => ECOMMERCE_ALL_SUITES_OK / QUIZ_ALL_SUITES_OK
@@ -193,19 +196,23 @@ bash examples/quiz/smoke-test.sh        # 81 业务 + 56 框架 + 并发 + 25 �
 ## 🧪 测试与质量门禁
 
 ```bash
-mvn -B verify                      # 默认构建：268 项测试 + ArchUnit 红线
-mvn -B verify -Pprod-adapters      # 生产 Profile：297 项测试
-bash scripts/check-test-counts.sh  # 文档测试数一致性
-bash scripts/check-project-numbers.sh  # 模块/SPI/端口/红线/测试数一致性
-bash scripts/check-sanitize.sh         # 脱敏门禁：内网 IP/SSH 端口/个人路径/私钥/真实令牌```
+mvn -B verify                        # 默认构建：268 项测试全绿 + ArchUnit 红线
+mvn -B verify -Pprod-adapters        # 生产 Profile：297 项测试全绿
+bash scripts/check-test-counts.sh    # 文档测试数一致性
+bash scripts/check-project-numbers.sh # 模块/SPI/端口/红线/测试数一致性（含徽章数字）
+bash scripts/check-sanitize.sh       # 脱敏门禁：内网 IP/SSH 端口/个人路径/私钥/真实令牌
+```
+
+> CI 状态见 [GitHub Actions 工作流](https://github.com/XIAOYI0424/hyperflow-framework/actions/workflows/ci.yml)（`main` 分支全绿）。
 
 | 质量门禁 | 标准 |
 |---|---|
-| 测试 | 默认 268 项 / `-Pprod-adapters` 297 项全绿 |
+| 测试 | 默认构建 **268 项全绿**；`-Pprod-adapters` 生产 Profile **297 项全绿**（电商 / 答题两套一键验收亦全绿） |
 | 架构红线 | 13 条 ArchUnit 规则（含负向验证） |
 | 静态分析 | SpotBugs High 零告警、PMD 门禁 |
 | 覆盖率 | JaCoCo 行覆盖率 ≥ 70% |
 | 许可证 | 双扫描：仅 MIT / Apache-2.0，禁止 AGPL/BSL/SUL |
+| 脱敏 | 内网 IP / SSH 端口 / 个人路径 / 私钥 / 真实令牌零命中 |
 | 依赖 | 第三方 compile 依赖 **0** |
 
 ---
