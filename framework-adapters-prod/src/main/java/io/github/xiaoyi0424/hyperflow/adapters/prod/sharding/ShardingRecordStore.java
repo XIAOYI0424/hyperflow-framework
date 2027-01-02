@@ -1,5 +1,6 @@
 package io.github.xiaoyi0424.hyperflow.adapters.prod.sharding;
 
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordOperation;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
 
 import java.util.ArrayList;
@@ -27,8 +28,12 @@ public final class ShardingRecordStore implements RecordStorePort {
     }
 
     /** 主键哈希取模路由：同 ID 的读写改删永远落在同一分片。 */
+    private int shardIndex(String id) {
+        return Math.floorMod(id.hashCode(), shards.size());
+    }
+
     RecordStorePort route(String id) {
-        return shards.get(Math.floorMod(id.hashCode(), shards.size()));
+        return shards.get(shardIndex(id));
     }
 
     public List<RecordStorePort> shards() {
@@ -90,5 +95,35 @@ public final class ShardingRecordStore implements RecordStorePort {
     @Override
     public void delete(String model, String id) {
         route(id).delete(model, id);
+    }
+
+    @Override
+    public long versionOf(String model, String id) {
+        return route(id).versionOf(model, id);
+    }
+
+    @Override
+    public boolean casUpdate(String model, String id, long expectedVersion, Map<String, Object> record) {
+        return route(id).casUpdate(model, id, expectedVersion, record);
+    }
+
+    /**
+     * 批量原子写：同一分片内委托该分片保持原子性；跨分片需分布式事务，
+     * 这里显式拒绝，避免静默部分提交。
+     */
+    @Override
+    public void batch(List<RecordOperation> operations) {
+        Objects.requireNonNull(operations, "operations");
+        if (operations.isEmpty()) {
+            return;
+        }
+        int target = shardIndex(operations.get(0).id());
+        for (RecordOperation op : operations) {
+            if (shardIndex(op.id()) != target) {
+                throw new UnsupportedOperationException(
+                        "Cross-shard atomic batch is not supported; split operations by shard");
+            }
+        }
+        shards.get(target).batch(operations);
     }
 }

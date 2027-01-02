@@ -35,6 +35,7 @@ import java.util.TreeSet;
 public final class JdbcRecordStore implements RecordStorePort {
     public static final String TABLE = "hf_records";
     public static final String INDEX_TABLE = "hf_index";
+    public static final String VERSION_TABLE = "hf_record_version";
 
     private final DataSource dataSource;
 
@@ -52,11 +53,15 @@ public final class JdbcRecordStore implements RecordStorePort {
                 + " value VARCHAR(512) NOT NULL, id VARCHAR(256) NOT NULL)";
         String indexIdx = "CREATE INDEX IF NOT EXISTS " + INDEX_TABLE + "_lookup ON " + INDEX_TABLE
                 + " (model, field, value)";
+        String versionDdl = "CREATE TABLE IF NOT EXISTS " + VERSION_TABLE
+                + " (model VARCHAR(128) NOT NULL, id VARCHAR(256) NOT NULL, version BIGINT NOT NULL,"
+                + " PRIMARY KEY (model, id))";
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement()) {
             statement.execute(ddl);
             statement.execute(indexDdl);
             statement.execute(indexIdx);
+            statement.execute(versionDdl);
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to initialize JDBC record store schema", e);
         }
@@ -70,6 +75,7 @@ public final class JdbcRecordStore implements RecordStorePort {
             try {
                 insertRow(connection, model, id, record);
                 replaceIndex(connection, model, id, record);
+                bumpVersion(connection, model, id);
                 connection.commit();
             } catch (Exception e) {
                 throw rollbackAndRethrow(connection, e);
@@ -136,7 +142,7 @@ public final class JdbcRecordStore implements RecordStorePort {
             ps.setString(i++, model);
             for (String field : fields) {
                 ps.setString(i++, field);
-                ps.setString(i++, normalizeKey(query.filters().get(field)));
+                ps.setString(i++, RecordKeyNormalizer.normalizeKey(query.filters().get(field)));
             }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -171,6 +177,7 @@ public final class JdbcRecordStore implements RecordStorePort {
                     }
                 }
                 replaceIndex(connection, model, id, record);
+                bumpVersion(connection, model, id);
                 connection.commit();
             } catch (Exception e) {
                 throw rollbackAndRethrow(connection, e);
@@ -225,6 +232,7 @@ public final class JdbcRecordStore implements RecordStorePort {
                         case INSERT -> {
                             insertRow(connection, op.model(), op.id(), op.record());
                             replaceIndex(connection, op.model(), op.id(), op.record());
+                            bumpVersion(connection, op.model(), op.id());
                         }
                         case UPDATE -> {
                             String sql = "UPDATE " + TABLE + " SET payload = ? WHERE model = ? AND id = ?";
@@ -237,6 +245,7 @@ public final class JdbcRecordStore implements RecordStorePort {
                                 }
                             }
                             replaceIndex(connection, op.model(), op.id(), op.record());
+                            bumpVersion(connection, op.model(), op.id());
                         }
                         case DELETE -> deleteRow(connection, op.model(), op.id());
                         default -> throw new IllegalStateException("Unknown operation type: " + op.type());
@@ -277,6 +286,12 @@ public final class JdbcRecordStore implements RecordStorePort {
             ps.setString(2, id);
             ps.executeUpdate();
         }
+        String clearVersion = "DELETE FROM " + VERSION_TABLE + " WHERE model = ? AND id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(clearVersion)) {
+            ps.setString(1, model);
+            ps.setString(2, id);
+            ps.executeUpdate();
+        }
     }
 
     /** 重建 (model, id) 的全部字段索引行。 */
@@ -293,7 +308,7 @@ public final class JdbcRecordStore implements RecordStorePort {
             for (Map.Entry<String, Object> e : record.entrySet()) {
                 ps.setString(1, model);
                 ps.setString(2, e.getKey());
-                ps.setString(3, normalizeKey(e.getValue()));
+                ps.setString(3, RecordKeyNormalizer.normalizeKey(e.getValue()));
                 ps.setString(4, id);
                 ps.addBatch();
             }
@@ -301,15 +316,77 @@ public final class JdbcRecordStore implements RecordStorePort {
         }
     }
 
-    /** 索引值归一化：整数与数值字符串收敛到同一键（10 / 10.0 / "10" 均为 "10"）。 */
-    private static String normalizeKey(Object value) {
-        if (value == null) {
-            return "";
+    @Override
+    public long versionOf(String model, String id) {
+        String sql = "SELECT version FROM " + VERSION_TABLE + " WHERE model = ? AND id = ?";
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, model);
+            ps.setString(2, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : 0L;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("versionOf failed: " + model + "/" + id, e);
         }
-        if (value instanceof Number n) {
-            double d = n.doubleValue();
-            return d == Math.floor(d) && !Double.isInfinite(d) ? String.valueOf((long) d) : String.valueOf(d);
+    }
+
+    @Override
+    public boolean casUpdate(String model, String id, long expectedVersion, Map<String, Object> record) {
+        RecordChecks.requireNoNullValues(model, id, record);
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                // 原子认领版本号：并发 CAS 仅有一个事务能命中 expectedVersion
+                int claimed;
+                try (PreparedStatement ps = connection.prepareStatement(
+                        "UPDATE " + VERSION_TABLE + " SET version = version + 1"
+                                + " WHERE model = ? AND id = ? AND version = ?")) {
+                    ps.setString(1, model);
+                    ps.setString(2, id);
+                    ps.setLong(3, expectedVersion);
+                    claimed = ps.executeUpdate();
+                }
+                if (claimed == 0) {
+                    connection.rollback();
+                    return false;
+                }
+                String sql = "UPDATE " + TABLE + " SET payload = ? WHERE model = ? AND id = ?";
+                try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                    ps.setString(1, JsonCodec.write(record));
+                    ps.setString(2, model);
+                    ps.setString(3, id);
+                    if (ps.executeUpdate() == 0) {
+                        connection.rollback();
+                        return false;
+                    }
+                }
+                replaceIndex(connection, model, id, record);
+                connection.commit();
+                return true;
+            } catch (Exception e) {
+                throw rollbackAndRethrow(connection, e);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("casUpdate failed: " + model + "/" + id, e);
         }
-        return String.valueOf(value);
+    }
+
+    /** 版本自增；存量数据无版本行时视为 0 → 1（与文件/内存存储语义一致）。 */
+    private static void bumpVersion(Connection connection, String model, String id) throws SQLException {
+        String update = "UPDATE " + VERSION_TABLE + " SET version = version + 1 WHERE model = ? AND id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(update)) {
+            ps.setString(1, model);
+            ps.setString(2, id);
+            if (ps.executeUpdate() > 0) {
+                return;
+            }
+        }
+        String insert = "INSERT INTO " + VERSION_TABLE + " (model, id, version) VALUES (?, ?, 1)";
+        try (PreparedStatement ps = connection.prepareStatement(insert)) {
+            ps.setString(1, model);
+            ps.setString(2, id);
+            ps.executeUpdate();
+        }
     }
 }

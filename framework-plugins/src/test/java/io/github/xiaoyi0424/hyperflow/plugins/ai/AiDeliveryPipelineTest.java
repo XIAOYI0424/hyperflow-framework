@@ -120,5 +120,8 @@ class AiDeliveryPipelineTest {
         assertEquals(1500L, suggestion.requiredDbQps());
         assertThrows(IllegalArgumentException.class, () -> PolicyAdvisor.suggest(0, 0.5, 2.0, 200));
         assertEquals(FieldType.STRING, draft.plan().field("tracking_no").orElseThrow().type());
+        PolicyAdvisor.Suggestion empty = new PolicyAdvisor.Suggestion(null, null, 0);
+        assertTrue(empty.policy().isEmpty());
+        assertTrue(empty.rationale().isEmpty());
     }
 }

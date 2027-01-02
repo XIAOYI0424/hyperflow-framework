@@ -13,7 +13,7 @@ public final class ConfigDriftDetector {
     private Map<String, String> baseline = Map.of();
 
     public void adoptBaseline(Map<String, String> approvedConfig) {
-        this.baseline = Map.copyOf(approvedConfig);
+        this.baseline = approvedConfig == null ? Map.of() : Map.copyOf(approvedConfig);
     }
 
     public List<String> detect(Map<String, String> runtimeConfig) {

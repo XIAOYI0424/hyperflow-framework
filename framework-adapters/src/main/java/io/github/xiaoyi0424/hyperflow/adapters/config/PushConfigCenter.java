@@ -14,7 +14,7 @@ public final class PushConfigCenter {
     private int version = 0;
 
     public synchronized int push(Map<String, String> config) {
-        Map<String, String> copy = Map.copyOf(config);
+        Map<String, String> copy = config == null ? Map.of() : Map.copyOf(config);
         snapshots.put(++version, copy);
         current.clear();
         current.putAll(copy);

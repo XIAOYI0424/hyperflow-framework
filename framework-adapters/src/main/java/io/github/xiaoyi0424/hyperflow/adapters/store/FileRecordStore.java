@@ -289,7 +289,7 @@ public final class FileRecordStore implements RecordStorePort {
                         for (Map.Entry<String, Map<String, Object>> e : loadTable(model).entrySet()) {
                             Object value = e.getValue().get(f);
                             if (value != null) {
-                                index.computeIfAbsent(normalizeKey(value), k -> ConcurrentHashMap.newKeySet())
+                                index.computeIfAbsent(RecordKeyNormalizer.normalizeKey(value), k -> ConcurrentHashMap.newKeySet())
                                         .add(e.getKey());
                             }
                         }
@@ -309,7 +309,7 @@ public final class FileRecordStore implements RecordStorePort {
             }
             return ids;
         }
-        Set<String> ids = indexFor(model, field).get(normalizeKey(expected));
+        Set<String> ids = indexFor(model, field).get(RecordKeyNormalizer.normalizeKey(expected));
         return ids == null ? Set.of() : Set.copyOf(ids);
     }
 
@@ -321,7 +321,7 @@ public final class FileRecordStore implements RecordStorePort {
         for (Map.Entry<String, Map<String, Set<String>>> e : modelIndexes.entrySet()) {
             Object value = record.get(e.getKey());
             if (value != null) {
-                e.getValue().computeIfAbsent(normalizeKey(value), k -> ConcurrentHashMap.newKeySet()).add(id);
+                e.getValue().computeIfAbsent(RecordKeyNormalizer.normalizeKey(value), k -> ConcurrentHashMap.newKeySet()).add(id);
             }
         }
     }
@@ -334,21 +334,12 @@ public final class FileRecordStore implements RecordStorePort {
         for (Map.Entry<String, Map<String, Set<String>>> e : modelIndexes.entrySet()) {
             Object value = oldRecord.get(e.getKey());
             if (value != null) {
-                Set<String> ids = e.getValue().get(normalizeKey(value));
+                Set<String> ids = e.getValue().get(RecordKeyNormalizer.normalizeKey(value));
                 if (ids != null) {
                     ids.remove(id);
                 }
             }
         }
-    }
-
-    /** 索引键归一化：整数与数值字符串收敛到同一键（10 / 10.0 / "10" 均为 "10"）。 */
-    private static String normalizeKey(Object value) {
-        if (value instanceof Number n) {
-            double d = n.doubleValue();
-            return d == Math.floor(d) && !Double.isInfinite(d) ? String.valueOf((long) d) : String.valueOf(d);
-        }
-        return String.valueOf(value);
     }
 
     // ---------------------------------------------------------------- 持久化
@@ -387,6 +378,7 @@ public final class FileRecordStore implements RecordStorePort {
                             String key = decode(cols[i].substring(0, eq));
                             record.put(key, decodeValue(cols[i].substring(eq + 1)));
                         }
+                        RecordChecks.requireNoNullValues(m, id, record);
                         table.put(id, Map.copyOf(record));
                         if (version > 0) {
                             versionsFor(m).put(id, version);

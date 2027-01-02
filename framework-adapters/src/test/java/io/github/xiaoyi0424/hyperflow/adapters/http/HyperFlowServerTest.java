@@ -1,5 +1,6 @@
 package io.github.xiaoyi0424.hyperflow.adapters.http;
 
+import io.github.xiaoyi0424.hyperflow.control.json.JsonCodec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
@@ -11,6 +12,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -194,6 +196,25 @@ class HyperFlowServerTest {
             } finally {
                 pool.shutdownNow();
             }
+        } finally {
+            running.close();
+        }
+    }
+
+    @Test
+    void errorResponseEscapesQuotesAndBackslashes(@TempDir Path dataDir) throws Exception {
+        HyperFlowServer.Running running = HyperFlowServer.start(0, dataDir);
+        try {
+            String base = "http://127.0.0.1:" + running.port();
+            // 非法 JSON 转义触发 "Invalid escape: \q"，若直接拼接异常消息会产出非法 JSON
+            HttpResponse<String> bad = HttpClient.newHttpClient().send(
+                    HttpRequest.newBuilder(URI.create(base + "/api/t_order"))
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString("{\"id\":1,\"bad\":\"a\\qb\"}"))
+                            .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(400, bad.statusCode());
+            Map<String, Object> body = JsonCodec.parseObject(bad.body());
+            assertNotNull(body.get("error"), "错误响应必须是合法 JSON: " + bad.body());
         } finally {
             running.close();
         }

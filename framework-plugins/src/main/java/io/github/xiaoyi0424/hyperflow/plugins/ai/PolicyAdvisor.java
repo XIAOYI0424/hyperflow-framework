@@ -17,8 +17,8 @@ public final class PolicyAdvisor {
             long requiredDbQps) {
 
         public Suggestion {
-            policy = Map.copyOf(policy);
-            rationale = List.copyOf(rationale);
+            policy = policy == null ? Map.of() : Map.copyOf(policy);
+            rationale = rationale == null ? List.of() : List.copyOf(rationale);
         }
     }
 

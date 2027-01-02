@@ -1,5 +1,6 @@
 package io.github.xiaoyi0424.hyperflow.adapters.prod.sharding;
 
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordOperation;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
 
 import java.util.List;
@@ -87,5 +88,21 @@ public final class ReadWriteSplittingStore implements RecordStorePort {
     @Override
     public void delete(String model, String id) {
         primary.delete(model, id);
+    }
+
+    /** 版本号/CAS/批量写属于写侧状态，统一走主库，避免从库复制延迟造成误判。 */
+    @Override
+    public long versionOf(String model, String id) {
+        return primary.versionOf(model, id);
+    }
+
+    @Override
+    public boolean casUpdate(String model, String id, long expectedVersion, Map<String, Object> record) {
+        return primary.casUpdate(model, id, expectedVersion, record);
+    }
+
+    @Override
+    public void batch(List<RecordOperation> operations) {
+        primary.batch(operations);
     }
 }

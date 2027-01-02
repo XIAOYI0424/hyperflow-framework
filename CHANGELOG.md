@@ -399,6 +399,13 @@
 - **阶段 AP**：新增 `scripts/ClusterReplicaDrill.java` 单机多副本集群形态验收——共享 HSQLDB 文件库双副本：读写可见、跨副本 CAS、并发写 101 条、ORDER BY 数值序下推、副本故障存活，**8/8 通过**。
 - 测试：默认 255 项不变；生产 Profile 278→**279 项**（新增 `TypedJdbcQueryPushdownTest`）。详见 [`逻辑文档/20270101_第五轮评估_ORDER下推与多副本形态.md`](逻辑文档/20270101_第五轮评估_ORDER下推与多副本形态.md)。
 
+## 修复 · 全仓通用缺陷审计与修复（2027-01-02）
+
+- 新增 `逻辑文档/20270102_通用缺陷审计与修复.md`：归档跨实现契约与共性模式审计发现的 7 项通用缺陷（现象/根因/修复/回归），并列出已确认无共性缺陷的维度与剩余边界。
+- 存储契约收敛：路由/装饰器存储透传 `versionOf`/`casUpdate`/`batch`；`JdbcRecordStore` 补齐 `hf_record_version` 乐观锁；抽取 `RecordKeyNormalizer` 统一数值/字符串/`null` 索引键归一化并消除大整数精度丢失；`InMemoryRecordStore.findById` 返回可写副本；跨分片 `batch` 显式拒绝而非静默部分提交。
+- HTTP 与配置边界：`CrudHttpAdapter` 错误响应用 `JsonCodec.write` 转义；`PushConfigCenter`/`ConfigDriftDetector`/`PolicyAdvisor` 统一 null → 空集合，消除裸 NPE。
+- 默认构建 268 项 / `-Pprod-adapters` 297 项测试全绿（新增 6 项回归），`INDEX.md`/`README.md` 数字基线同步。
+
 ## 文档 · 测试发现问题清单（2027-01-02）
 
 - 新增 `逻辑文档/20270102_测试发现问题清单.md`：按「电商案例 8 项 / 框架内核 11 项 / 实机部署 5 项 / 待改进 4 项」归档测试中实际暴露的问题，逐项记录现象、根因、修复提交与回归保障；与权威不足清单分工（本文=已发现并处理，不足清单=尚未补齐的能力）。

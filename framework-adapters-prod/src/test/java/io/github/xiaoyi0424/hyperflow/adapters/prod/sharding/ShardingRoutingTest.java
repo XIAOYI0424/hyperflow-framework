@@ -2,6 +2,7 @@ package io.github.xiaoyi0424.hyperflow.adapters.prod.sharding;
 
 import io.github.xiaoyi0424.hyperflow.adapters.prod.ProductionAdapterBootstrap;
 import io.github.xiaoyi0424.hyperflow.adapters.store.JdbcRecordStore;
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordOperation;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
 import org.hsqldb.jdbc.JDBCDataSource;
 import org.junit.jupiter.api.Test;
@@ -78,6 +79,56 @@ class ShardingRoutingTest {
         assertEquals(111.0, ((Number) rw.findById("t_order", "1").orElseThrow().get("amount")).doubleValue());
         rw.delete("t_order", "1");
         assertTrue(rw.findById("t_order", "1").isEmpty());
+    }
+
+    @Test
+    void routingStoresDelegateVersionCasAndBatch(@TempDir(cleanup = CleanupMode.NEVER) Path dir) {
+        JdbcRecordStore shard0 = new JdbcRecordStore(dataSource(fileUrl(dir, "sv0")));
+        JdbcRecordStore shard1 = new JdbcRecordStore(dataSource(fileUrl(dir, "sv1")));
+        ShardingRecordStore sharding = new ShardingRecordStore(List.of(shard0, shard1));
+
+        sharding.insert("t_order", "1", Map.of("id", 1L, "amount", 10.0));
+        assertEquals(1L, sharding.versionOf("t_order", "1"), "versionOf 应按主键路由到分片");
+        assertTrue(sharding.casUpdate("t_order", "1", 1L, Map.of("id", 1L, "amount", 20.0)));
+        assertEquals(2L, sharding.versionOf("t_order", "1"));
+        assertFalse(sharding.casUpdate("t_order", "1", 1L, Map.of("id", 1L, "amount", 30.0)),
+                "版本不匹配时 CAS 失败");
+
+        // 单分片批量原子写：中途主键冲突时整批回滚
+        List<RecordOperation> sameShard = List.of(
+                new RecordOperation(RecordOperation.Type.INSERT, "t_order", "a", Map.of("id", "a", "amount", 1.0)),
+                new RecordOperation(RecordOperation.Type.INSERT, "t_order", "a", Map.of("id", "a", "amount", 2.0)));
+        assertThrows(IllegalArgumentException.class, () -> sharding.batch(sameShard));
+        assertTrue(sharding.findById("t_order", "a").isEmpty(), "失败批次不得残留部分写入");
+
+        // 跨分片批量写：显式拒绝，避免静默部分提交
+        int idx0 = Math.floorMod("a".hashCode(), 2);
+        String otherShardId = null;
+        for (int i = 0; i < 100; i++) {
+            String candidate = "k" + i;
+            if (Math.floorMod(candidate.hashCode(), 2) != idx0) {
+                otherShardId = candidate;
+                break;
+            }
+        }
+        assertNotNull(otherShardId, "应找到落在另一分片的 ID");
+        List<RecordOperation> crossShard = List.of(
+                new RecordOperation(RecordOperation.Type.INSERT, "t_order", "a", Map.of("id", "a", "amount", 1.0)),
+                new RecordOperation(RecordOperation.Type.INSERT, "t_order", otherShardId,
+                        Map.of("id", otherShardId, "amount", 2.0)));
+        assertThrows(UnsupportedOperationException.class, () -> sharding.batch(crossShard));
+
+        // 读写分离：versionOf / CAS / batch 必须走主库，不受从库复制延迟影响
+        JDBCDataSource rwDs = dataSource(fileUrl(dir, "rw_version"));
+        RecordStorePort primary = new JdbcRecordStore(rwDs);
+        ReadWriteSplittingStore rw = new ReadWriteSplittingStore(primary, List.of(new InMemoryStore()));
+        rw.insert("t_order", "1", Map.of("id", 1L, "amount", 10.0));
+        assertEquals(1L, rw.versionOf("t_order", "1"));
+        assertTrue(rw.casUpdate("t_order", "1", 1L, Map.of("id", 1L, "amount", 20.0)));
+        assertFalse(rw.casUpdate("t_order", "1", 1L, Map.of("id", 1L, "amount", 30.0)));
+        rw.batch(List.of(new RecordOperation(RecordOperation.Type.INSERT, "t_order", "2",
+                Map.of("id", 2L, "amount", 40.0))));
+        assertTrue(primary.findById("t_order", "2").isPresent(), "batch 应写入主库");
     }
 
     @Test

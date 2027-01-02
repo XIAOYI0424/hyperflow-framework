@@ -22,4 +22,11 @@ class PushConfigCenterTest {
         assertEquals(v1, center.version());
         assertFalse(center.rollbackTo(999));
     }
+
+    @Test
+    void nullConfigIsTreatedAsEmptyInsteadOfBareNpe() {
+        PushConfigCenter center = new PushConfigCenter();
+        assertEquals(1, center.push(null));
+        assertTrue(center.get("limit").isEmpty());
+    }
 }

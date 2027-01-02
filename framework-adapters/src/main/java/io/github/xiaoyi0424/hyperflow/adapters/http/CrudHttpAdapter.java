@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import io.github.xiaoyi0424.hyperflow.action.crud.CrudEngine;
 import io.github.xiaoyi0424.hyperflow.control.finops.ResourceQuotaManager;
+import io.github.xiaoyi0424.hyperflow.control.json.JsonCodec;
 import io.github.xiaoyi0424.hyperflow.control.finops.UsageMeter;
 import io.github.xiaoyi0424.hyperflow.control.observability.MetricsRegistry;
 import io.github.xiaoyi0424.hyperflow.adapters.observability.PrometheusTextExporter;
@@ -354,7 +355,7 @@ public final class CrudHttpAdapter {
             respond(exchange, status, "{\"error\":\"" + e.errorCode().code() + "\"}");
         } catch (IllegalArgumentException e) {
             error[0] = true;
-            respond(exchange, 400, "{\"error\":\"" + e.getMessage() + "\"}");
+            respond(exchange, 400, "{\"error\":" + JsonCodec.write(e.getMessage()) + "}");
         } catch (RuntimeException e) {
             error[0] = true;
             respond(exchange, 500, "{\"error\":\"INTERNAL\",\"detail\":\""

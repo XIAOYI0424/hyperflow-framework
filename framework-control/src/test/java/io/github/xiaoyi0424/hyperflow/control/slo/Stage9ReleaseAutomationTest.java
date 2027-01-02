@@ -67,6 +67,9 @@ class Stage9ReleaseAutomationTest {
         assertTrue(drifts.contains("MISSING:timeout"));
         assertTrue(drifts.contains("UNAPPROVED:newKey"));
         assertTrue(detector.detect(Map.of("limit", "100", "timeout", "200")).isEmpty());
+        detector.adoptBaseline(null);
+        assertEquals(List.of("UNAPPROVED:limit"), detector.detect(Map.of("limit", "100")),
+                "空基线应把运行配置视为未授权新增，而非裸 NPE");
     }
 
     @Test

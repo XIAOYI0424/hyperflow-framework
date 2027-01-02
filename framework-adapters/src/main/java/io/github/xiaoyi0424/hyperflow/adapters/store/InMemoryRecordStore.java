@@ -36,7 +36,9 @@ public final class InMemoryRecordStore implements RecordStorePort {
 
     @Override
     public Optional<Map<String, Object>> findById(String model, String id) {
-        return Optional.ofNullable(tables.getOrDefault(model, Map.of()).get(id));
+        // 返回可写副本，与 FileRecordStore / JdbcRecordStore 的契约一致
+        return Optional.ofNullable(tables.getOrDefault(model, Map.of()).get(id))
+                .map(LinkedHashMap::new);
     }
 
     @Override
