@@ -386,3 +386,9 @@
 
 - 新增 `examples/quiz/`：`models.json`（`Question`/`Exam`/`Attempt` 三模型 + 字段规则/关系/敏感字段）+ `QuizApp.java`（纯业务动作：题库增改删/批量导入/组卷/发布关闭/开始恢复答题/交卷判分/结果/统计）+ 单文件 Web 界面 `index.html`（题库管理、试卷管理、限时答题、成绩与统计四页签）。
 - 新增端到端冒烟 `smoke-test.sh` + `smoke_check.py`：27 项断言覆盖未认证 401、题库校验、答题不泄漏答案、进行中答卷恢复、空答 0 分、满分通过、幂等提交、统计、CRUD 敏感字段隐藏、一对多关系端点、关闭试卷不可再答；本地与局域网服务器实机均通过。
+
+## 补齐阶段 AM~AN（2027-01-01 · 动态身份体系与查询语义合流）
+
+- **阶段 AM · 动态身份**：新增 `PasswordHasher`（纯 JDK PBKDF2WithHmacSHA256，常量时间校验）；`FileUserDirectory` 支持可选 `passwordHash` 口令登录、mtime 热更新与不含令牌/哈希的用户摘要；`/auth/login`（公开）与 `/auth/users`（admin-only）随文件用户目录自动挂载（Server 与 Application 同源）；新增 RBAC 控制台 `web-admin/rbac.html`。
+- **阶段 AN · 查询语义合流**：新增 `spi.data.RecordQueries.sortAndPage` 单源排序/分页与 `QueryGuard` 字段白名单（未知过滤/排序字段 400）；`CrudEngine.query` 收敛到单源实现，分页保持权限过滤后执行。
+- 测试 248→**255 项**（新增 7 项），生产 Profile 271→**278 项**；详见 [`逻辑文档/20270101_第四轮评估_动态身份与查询合流.md`](逻辑文档/20270101_第四轮评估_动态身份与查询合流.md)。

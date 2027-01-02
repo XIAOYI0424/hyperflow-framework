@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HyperFlow 身份与角色控制台</title>
+<style>
+  :root { --bg:#f4f6fb; --card:#fff; --ink:#1f2733; --muted:#6b7688; --line:#e3e8f0;
+          --brand:#3b5bdb; --ok:#2f9e44; --err:#e03131; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+         background:var(--bg); color:var(--ink); font-size:14px; }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:12px 20px;
+           display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; color:var(--brand); }
+  .pill { padding:2px 10px; border-radius:999px; font-size:12px; border:1px solid var(--line); color:var(--muted); }
+  main { max-width:980px; margin:0 auto; padding:16px 20px 48px; display:grid; gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .card h2 { font-size:14px; margin:0 0 10px; color:var(--brand); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
+  input,button { font:inherit; }
+  input { background:#fff; border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  button { background:var(--brand); color:#fff; border:none; border-radius:6px; padding:7px 13px; cursor:pointer; }
+  button.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th,td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; }
+  th { color:var(--muted); font-weight:500; }
+  .badge { display:inline-block; font-size:11px; padding:1px 6px; border-radius:4px; margin-right:4px;
+           background:#edf2ff; color:var(--brand); }
+  .badge.ok { background:#ebfbee; color:var(--ok); }
+  .msg { padding:8px 12px; border-radius:6px; margin-top:8px; display:none; font-size:13px; }
+  .msg.ok { display:block; background:#ebfbee; color:var(--ok); }
+  .msg.err { display:block; background:#fff0f0; color:var(--err); }
+  .muted { color:var(--muted); font-size:12px; }
+  pre { background:#f8f9fc; border:1px solid var(--line); border-radius:6px; padding:10px;
+        overflow:auto; font-size:12px; margin:8px 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>HyperFlow 身份与角色控制台</h1>
+  <span id="connPill" class="pill">未连接</span>
+  <span class="muted">仅 admin 角色可读取用户目录；令牌与口令哈希不会返回给浏览器</span>
+</header>
+
+<main>
+  <section class="card">
+    <h2>口令登录（POST /auth/login）</h2>
+    <div class="row">
+      <label>用户名 <input id="username" /></label>
+      <label>口令 <input id="password" type="password" /></label>
+      <button id="btnLogin">登录获取令牌</button>
+      <label>API 根地址 <input id="baseUrl" style="min-width:200px" /></label>
+      <button id="btnLoad" class="ghost">加载用户目录（需 admin 令牌）</button>
+    </div>
+    <div class="row">
+      <label>管理令牌（Authorization: Bearer） <input id="adminToken" type="password" style="min-width:260px" /></label>
+    </div>
+    <div class="msg" id="msg"></div>
+    <pre id="loginResult" style="display:none"></pre>
+  </section>
+
+  <section class="card">
+    <h2>用户目录（GET /auth/users）</h2>
+    <div class="table-wrap" style="overflow:auto">
+      <table>
+        <thead><tr><th>userId</th><th>tenantId</th><th>roles</th><th>permissions</th><th>口令登录</th><th>PBKDF2 迭代</th></tr></thead>
+        <tbody id="userRows"></tbody>
+      </table>
+    </div>
+    <div class="muted" style="margin-top:8px">
+      用户文件：环境变量 <code>HYPERFLOW_USERS_FILE</code> 指向的 JSON；修改文件后无需重启即生效（mtime 热更新）。
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const KEY = "hf-rbac-settings";
+  function loadSettings() {
+    let s = {}; try { s = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { s = {}; }
+    if (s.base) $("baseUrl").value = s.base;
+    if (s.token) $("adminToken").value = s.token;
+  }
+  function saveSettings() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        base: $("baseUrl").value.trim(), token: $("adminToken").value.trim()
+      }));
+    } catch (e) { /* ignore */ }
+  }
+  function base() {
+    let b = $("baseUrl").value.trim();
+    if (!b) {
+      b = (location.protocol === "http:" || location.protocol === "https:")
+        ? location.origin : "http://127.0.0.1:8080";
+      $("baseUrl").value = b;
+    }
+    return b.endsWith("/") ? b.slice(0, -1) : b;
+  }
+  function msg(text, ok) {
+    const el = $("msg");
+    el.textContent = text;
+    el.className = "msg " + (ok ? "ok" : "err");
+  }
+  async function login() {
+    saveSettings();
+    try {
+      const r = await fetch(base() + "/auth/login", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: $("username").value.trim(), password: $("password").value })
+      });
+      const body = await r.text();
+      $("loginResult").style.display = "block";
+      $("loginResult").textContent = "HTTP " + r.status + "\n" + body;
+      if (r.ok) {
+        const data = JSON.parse(body);
+        $("adminToken").value = data.token;
+        msg("登录成功，令牌已填入管理令牌框（仅保存在浏览器本地）", true);
+        $("connPill").textContent = "已登录 " + data.userId + "@" + data.tenantId;
+        $("connPill").className = "pill ok";
+        await loadUsers();
+      } else {
+        msg("登录失败 HTTP " + r.status, false);
+      }
+    } catch (e) { msg("请求失败: " + (e && e.message ? e.message : e), false); }
+  }
+  async function loadUsers() {
+    saveSettings();
+    try {
+      const r = await fetch(base() + "/auth/users", {
+        headers: { "Authorization": "Bearer " + $("adminToken").value.trim() }
+      });
+      const text = await r.text();
+      if (r.status === 401) { msg("未认证：请先登录或填写 admin 令牌", false); return; }
+      if (r.status === 403) { msg("无权限：该身份缺少 admin 角色", false); return; }
+      if (!r.ok) { msg("加载失败 HTTP " + r.status + " " + text, false); return; }
+      const data = JSON.parse(text);
+      const rows = $("userRows"); rows.textContent = "";
+      for (const u of data.users || []) {
+        const tr = document.createElement("tr");
+        for (const v of [u.userId, u.tenantId,
+          (u.roles || []).join(", ") || "-", (u.permissions || []).join(", ") || "-",
+          u.passwordLogin ? "是" : "否（仅令牌）", u.pbkdf2Iterations || "-"]) {
+          const td = document.createElement("td"); td.textContent = String(v); tr.appendChild(td);
+        }
+        rows.appendChild(tr);
+      }
+      if (!(data.users || []).length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td"); td.colSpan = 6; td.textContent = "（空目录）";
+        tr.appendChild(td); rows.appendChild(tr);
+      }
+      msg("已加载 " + (data.users || []).length + " 个用户", true);
+    } catch (e) { msg("请求失败: " + (e && e.message ? e.message : e), false); }
+  }
+  loadSettings();
+  $("btnLogin").addEventListener("click", login);
+  $("btnLoad").addEventListener("click", loadUsers);
+})();
+</script>
+</body>
+</html>

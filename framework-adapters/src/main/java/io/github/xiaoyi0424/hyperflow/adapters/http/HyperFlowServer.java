@@ -211,6 +211,12 @@ public final class HyperFlowServer {
         }
         if (tokenVerifier != null) {
             adapter.withTokenVerifier(tokenVerifier);
+            if (tokenVerifier instanceof io.github.xiaoyi0424.hyperflow.adapters.auth.FileUserDirectory users) {
+                adapter.withEndpoint("/auth/login",
+                        io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.login(users));
+                adapter.withEndpoint("/auth/users",
+                        io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.users(users, users));
+            }
         }
         adapter.withEndpoint("/compliance", exchange -> {
             Map<String, Object> snapshot = metrics.snapshot();

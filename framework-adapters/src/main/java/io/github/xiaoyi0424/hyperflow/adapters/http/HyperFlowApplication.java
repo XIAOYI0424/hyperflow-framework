@@ -285,6 +285,12 @@ public final class HyperFlowApplication {
                     .withReadyProbe(() -> true);
             if (effectiveVerifier != null) {
                 adapter.withTokenVerifier(effectiveVerifier);
+                if (effectiveVerifier instanceof io.github.xiaoyi0424.hyperflow.adapters.auth.FileUserDirectory users) {
+                    adapter.withEndpoint("/auth/login",
+                            io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.login(users));
+                    adapter.withEndpoint("/auth/users",
+                            io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.users(users, users));
+                }
             }
             if (corsOrigin != null && !corsOrigin.isBlank()) {
                 adapter.withCors(corsOrigin);

@@ -6,6 +6,7 @@ import io.github.xiaoyi0424.hyperflow.metadata.model.FieldDef;
 import io.github.xiaoyi0424.hyperflow.metadata.model.RelationDef;
 import io.github.xiaoyi0424.hyperflow.spi.cache.CachePort;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordQuery;
+import io.github.xiaoyi0424.hyperflow.spi.data.RecordQueries;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordQueryResult;
 import io.github.xiaoyi0424.hyperflow.spi.data.RecordStorePort;
 import io.github.xiaoyi0424.hyperflow.spi.governance.FieldMasker;
@@ -149,6 +150,7 @@ public final class CrudEngine {
      */
     public RecordQueryResult query(ExecutionPlan plan, RecordQuery query, BizContext ctx) {
         Objects.requireNonNull(query, "query");
+        QueryGuard.validate(plan, query);
         requireFilterPerm(plan, query, ctx);
         List<Map<String, Object>> candidates = pushDown(plan, query);
         List<Map<String, Object>> permitted = new ArrayList<>();
@@ -158,17 +160,8 @@ public final class CrudEngine {
             }
         }
         long total = permitted.size();
-        if (!query.orders().isEmpty()) {
-            permitted.sort(query.sortComparator());
-        }
-        List<Map<String, Object>> pageItems = permitted;
-        if (query.paged()) {
-            int from = Math.min((query.pageNo() - 1) * query.pageSize(), permitted.size());
-            int to = Math.min(from + query.pageSize(), permitted.size());
-            pageItems = permitted.subList(from, to);
-        }
         List<Map<String, Object>> items = new ArrayList<>();
-        for (Map<String, Object> rec : pageItems) {
+        for (Map<String, Object> rec : RecordQueries.sortAndPage(permitted, query)) {
             items.add(project(plan, rec, ctx));
         }
         return new RecordQueryResult(total, items);
