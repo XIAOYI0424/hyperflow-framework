@@ -23,6 +23,8 @@ jobs:
         run: bash scripts/check-test-counts.sh
       - name: Documentation project numbers guard
         run: bash scripts/check-project-numbers.sh
+      - name: Sanitization guard
+        run: bash scripts/check-sanitize.sh
       - name: Dependency license guard
         run: |
           mvn -B dependency:tree -DoutputFile=/tmp/deps.txt

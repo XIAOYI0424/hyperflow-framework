@@ -196,6 +196,7 @@ mvn -B verify                      # 默认构建：268 项测试 + ArchUnit 红
 mvn -B verify -Pprod-adapters      # 生产 Profile：297 项测试
 bash scripts/check-test-counts.sh  # 文档测试数一致性
 bash scripts/check-project-numbers.sh  # 模块/SPI/端口/红线/测试数一致性
+bash scripts/check-sanitize.sh         # 脱敏门禁：内网 IP/SSH 端口/个人路径/私钥/真实令牌
 ```
 
 | 质量门禁 | 标准 |
