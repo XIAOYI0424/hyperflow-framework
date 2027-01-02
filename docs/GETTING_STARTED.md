@@ -129,14 +129,32 @@ curl -X POST $BASE/actions/product.rename "${H[@]}" -H "Content-Type: applicatio
 | 缓存 | 模型 `cacheTtlSec > 0` 且注入 `CachePort` 时按 ID 读缓存、写失效、异常降级 |
 | 稳定性管道 | 超时、租户舱壁、追踪、幂等（`X-Request-Id`）、审计（可用 `withStages` 自定义） |
 | 可观测与运维 | `/metrics`（Prometheus 文本）、`/health/live`、`/health/ready`、优雅停机 drain |
-| 安全基线 | `withTokenVerifier(...)`；`HyperFlowServer` 与 `HyperFlowApplication` 均自动读取环境变量 `HYPERFLOW_API_TOKEN` 启用令牌认证（`Authorization: Bearer <token>`），并可用 `HYPERFLOW_API_USER/TENANT` 指定固定身份；启用认证时客户端身份/权限头一律忽略 |
+| 安全基线 | `withTokenVerifier(...)`；`HyperFlowServer` 与 `HyperFlowApplication` 均自动读取环境变量启用认证（优先级：`HYPERFLOW_USERS_FILE` 多用户目录 > `HYPERFLOW_API_TOKEN` 单令牌），并可用 `HYPERFLOW_API_USER/TENANT` 指定固定身份；启用认证时客户端身份/权限头一律忽略 |
+| 传输与流量 | 内建 HTTPS（`HYPERFLOW_TLS_KEYSTORE` / `HYPERFLOW_TLS_KEYSTORE_PASSWORD`，PKCS12/JKS）、进程级全局限流（`HYPERFLOW_GLOBAL_RATE_LIMIT=QPS`，探针/指标豁免）；也可 builder 方式 `withTls` / `withGlobalRateLimit` |
+| 动态身份 | 文件用户目录 + PBKDF2 口令登录 `/auth/login`（失败窗口限流 429 + 审计 `/auth/audit`）、admin-only 用户管控 `/auth/users`（改密/删除） |
 | 跨域 / 静态页 | `withCors("*")`、`withStaticSite("/demo/", dir)`（同源托管静态页） |
 
 ## 6. 安全基线（生产必读）
 
-- 测试环境可不设认证；**生产环境必须启用认证**（`withTokenVerifier(...)` 或 `HYPERFLOW_API_TOKEN`），并配合 `withAccessControl(...)`（默认拒绝策略）。
+- 测试环境可不设认证；**生产环境必须启用认证**：单实例可用 `HYPERFLOW_API_TOKEN`（`Authorization: Bearer <token>`），多用户多租户用 `HYPERFLOW_USERS_FILE` 指向 JSON 用户目录（每用户独立令牌/租户/角色/权限）。
 - 启用认证后，`TokenVerifier.verify()` 返回的 `Identity` 是唯一身份来源：服务端忽略客户端 `X-User-Id/X-Tenant-Id/X-Data-Perm/X-Column-Perm/X-Roles` 等头，防止伪造越权；未启用认证时这些头才用于网关/测试上下文注入。
+- 用户目录支持 PBKDF2 口令登录（`POST /auth/login`，失败窗口限流 429）、admin-only 用户管控（`GET/POST /auth/users`、`DELETE /auth/users/{id}`、`POST /auth/users/{id}/password`）与登录审计（`GET /auth/audit`，不记录口令）；文件 mtime 热更新，修改用户文件无需重启。
+- 生产建议开启内建 HTTPS（`HYPERFLOW_TLS_KEYSTORE` + `HYPERFLOW_TLS_KEYSTORE_PASSWORD`）与全局限流（`HYPERFLOW_GLOBAL_RATE_LIMIT`），并配合 `withAccessControl(...)`（默认拒绝策略）；仍建议前置反代做 TLS 终止与 WAF。
 - 测试后及时收回暴露端口与 CORS `*`。
+
+### 6.1 用户目录示例（JSON）
+
+```json
+{
+  "users": [
+    {"token": "tok-admin", "userId": "admin", "tenantId": "t1",
+     "roles": ["admin"], "permissions": ["data:all", "columns:all"],
+     "passwordHash": "pbkdf2-sha256:120000:<salt>:<hash>"}
+  ]
+}
+```
+
+`passwordHash` 由 `PasswordHasher.hash(password)` 生成；也可通过 admin 令牌调用 `POST /auth/users` 创建用户并获取一次性令牌。
 
 ## 7. 生产部署
 
