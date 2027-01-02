@@ -243,6 +243,63 @@ def main():
     s, t2_start = action("exam.start", {"examId": t2_exam["id"]}, t2s)
     expect(s == 200 and len(t2_start["questions"]) == 1, "t2 学生本地租户开始答题成功")
 
+    # 18) 功能补全：草稿保存/恢复、重考次数限制、错题本、排行榜、我的答卷筛选分页
+    q0, q1 = questions[5], questions[6]
+    s, exam_d = action("exam.create", {
+        "title": "草稿与重考限制测试", "questionIds": [q0["id"], q1["id"]],
+        "durationMinutes": 15, "maxAttempts": 1, "publish": True}, teacher)
+    expect(s == 200 and exam_d.get("max_attempts") == 1, "创建带最大答题次数限制(1)的试卷")
+    exam_d_id = exam_d["id"]
+    s, start_d = action("exam.start", {"examId": exam_d_id}, alice)
+    expect(s == 200 and start_d["draftAnswers"] == {}, "新答卷草稿为空")
+    attempt_d = start_d["attemptId"]
+    s, saved = action("exam.saveDraft", {
+        "attemptId": attempt_d, "answers": {str(q0["id"]): q0["answer"]}}, alice)
+    expect(s == 200 and saved["saved"] == 1, "答题草稿自动保存成功")
+    s, resumed_d = action("exam.start", {"examId": exam_d_id}, alice)
+    expect(s == 200 and resumed_d["resumed"] is True
+           and resumed_d["draftAnswers"].get(str(q0["id"])) == q0["answer"],
+           "重新进入恢复已保存的草稿答案")
+    s, _ = action("exam.saveDraft", {"attemptId": attempt_d, "answers": {}}, bob)
+    expect(s == 400, "bob 无权保存 alice 答卷的草稿")
+    s, full_d = action("exam.submit", {
+        "attemptId": attempt_d,
+        "answers": {str(q0["id"]): q0["answer"], str(q1["id"]): q1["answer"]}}, alice)
+    expect(s == 200 and full_d["passed"] is True, "草稿恢复后提交满分通过")
+    s, _ = action("exam.saveDraft", {"attemptId": attempt_d, "answers": {}}, alice)
+    expect(s == 400, "已判分答卷不可再保存草稿")
+    s, _ = action("exam.start", {"examId": exam_d_id}, alice)
+    expect(s == 400, "达到最大答题次数后拒绝再次开始")
+    s, bob_again = action("exam.start", {"examId": exam_d_id}, bob)
+    expect(s == 200, "未达次数上限的其他学生仍可开始答题")
+
+    s, wb = action("exam.wrongBook", {}, alice)
+    expect(s == 200 and wb["total"] >= 6
+           and all("correctAnswer" in q and "analysis" in q and q["wrongCount"] >= 1 for q in wb["questions"]),
+           "错题本聚合本人做错题目（含正确答案/解析/错误次数）")
+    wb_qids = {q["questionId"] for q in wb["questions"]}
+    expect(all(qid in wb_qids for qid in ids), "空答 0 分答卷的 6 道错题全部进入错题本")
+    s, wb_bob = action("exam.wrongBook", {}, bob)
+    expect(s == 200 and wb_bob["total"] == 0, "bob 错题本为空（本人隔离）")
+    s, rk = action("exam.ranking", {"examId": exam_id}, alice)
+    expect(s == 200 and rk["total"] == 2 and len(rk["ranking"]) == 2
+           and rk["ranking"][0]["score"] == exam["total_score"] and rk["ranking"][1]["score"] == 0,
+           "成绩排行榜按分数降序（含 2 份已判分答卷）")
+    expect(rk["ranking"][0]["rank"] == 1 and rk["ranking"][0]["userId"] == "alice", "排行榜名次与用户正确")
+    s, rk2 = action("exam.ranking", {"examId": exam_id, "limit": 1}, alice)
+    expect(s == 200 and len(rk2["ranking"]) == 1, "排行榜 limit 参数生效")
+    s, all_attempts = action("exam.myAttempts", {}, alice)
+    expect(s == 200 and all_attempts["total"] == 3, "alice 全部答卷 3 份")
+    s, graded_only = action("exam.myAttempts", {"status": "GRADED"}, alice)
+    expect(s == 200 and graded_only["total"] == 3, "我的答卷按状态筛选（GRADED）")
+    s, none_in_progress = action("exam.myAttempts", {"status": "IN_PROGRESS"}, alice)
+    expect(s == 200 and none_in_progress["total"] == 0, "我的答卷按状态筛选（IN_PROGRESS 为空）")
+    s, pg1 = action("exam.myAttempts", {"pageNo": 1, "pageSize": 2}, alice)
+    s2, pg2 = action("exam.myAttempts", {"pageNo": 2, "pageSize": 2}, alice)
+    expect(s == 200 and s2 == 200 and len(pg1["attempts"]) == 2 and pg1["total"] == 3
+           and len(pg2["attempts"]) == 1 and pg2["attempts"][0]["attemptId"] != pg1["attempts"][0]["attemptId"],
+           "我的答卷分页正确（total 为全量 3）")
+
     print()
     print("TOTAL: %d/%d passed, %d failed" % (COUNT - FAILED, COUNT, FAILED))
     if FAILED:

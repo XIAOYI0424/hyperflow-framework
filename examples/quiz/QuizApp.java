@@ -77,6 +77,9 @@ public final class QuizApp {
                 .withAction("exam.myAttempts", quiz::myAttempts)
                 .withAction("exam.stats", quiz::examStats)
                 .withAction("exam.list", quiz::listExams)
+                .withAction("exam.saveDraft", quiz::saveDraft)
+                .withAction("exam.wrongBook", quiz::wrongBook)
+                .withAction("exam.ranking", quiz::ranking)
                 .withStaticSite("/quiz/", uiDir)
                 .start(port);
 
@@ -332,6 +335,11 @@ public final class QuizApp {
             long duration = cmd.body().containsKey("durationMinutes")
                     ? cmd.requiredLong("durationMinutes") : 30L;
             boolean publish = cmd.booleanValue("publish", true);
+            long maxAttempts = cmd.body().get("maxAttempts") == null
+                    ? 0L : asLong(cmd.body().get("maxAttempts"));
+            if (maxAttempts < 0) {
+                throw new IllegalArgumentException("最大答题次数不能为负");
+            }
             List<Map<String, Object>> questions = resolveExamQuestions(cmd, ctx);
             if (questions.isEmpty()) {
                 throw new IllegalArgumentException("试卷至少需要 1 道题目");
@@ -365,6 +373,7 @@ public final class QuizApp {
             record.put("total_score", totalScore);
             record.put("pass_score", passScore);
             record.put("duration_minutes", duration);
+            record.put("max_attempts", maxAttempts);
             record.put("status", publish ? "PUBLISHED" : "DRAFT");
             record.put("created_at", now);
             record.put("published_at", publish ? now : 0L);
@@ -419,15 +428,22 @@ public final class QuizApp {
                 throw new IllegalArgumentException("试卷未发布或已关闭，当前状态: " + exam.get("status"));
             }
             long now = System.currentTimeMillis();
+            int usedAttempts = 0;
             for (Map<String, Object> old : listTenant(A, ctx)) {
-                if (asLong(old.get("exam_id")) == examId && Objects.equals(old.get("user_id"), ctx.userId())
-                        && "IN_PROGRESS".equals(old.get("status"))) {
-                    if (now < asLong(old.get("deadline_at"))) {
-                        return startView(old, exam, ctx, true);
+                if (asLong(old.get("exam_id")) == examId && Objects.equals(old.get("user_id"), ctx.userId())) {
+                    usedAttempts++;
+                    if ("IN_PROGRESS".equals(old.get("status"))) {
+                        if (now < asLong(old.get("deadline_at"))) {
+                            return startView(old, exam, ctx, true);
+                        }
+                        old.put("status", "EXPIRED");
+                        store.update(A, String.valueOf(old.get("id")), old);
                     }
-                    old.put("status", "EXPIRED");
-                    store.update(A, String.valueOf(old.get("id")), old);
                 }
+            }
+            long maxAttempts = asLong(exam.get("max_attempts"));
+            if (maxAttempts > 0 && usedAttempts >= maxAttempts) {
+                throw new IllegalArgumentException("已达到该试卷最大答题次数: " + maxAttempts);
             }
             List<Long> qids = parseIds(exam.get("question_ids"));
             long attemptId = nextId("quiz.attempt");
@@ -454,6 +470,35 @@ public final class QuizApp {
             attempt.put("detail", "");
             store.insert(A, String.valueOf(attemptId), attempt);
             return startView(attempt, exam, ctx, false);
+        }
+
+        /** 草稿自动保存：仅进行中的本人答卷可保存，超时自动置 EXPIRED 并拒绝。 */
+        public Map<String, Object> saveDraft(JsonCommand cmd, BizContext ctx) {
+            long attemptId = cmd.requiredLong("attemptId");
+            Map<String, String> draft = extractAnswers(cmd.body().get("answers"));
+            Map<String, Object> attempt = requireOwned(A, attemptId, ctx);
+            if (!Objects.equals(attempt.get("user_id"), ctx.userId())) {
+                throw new IllegalArgumentException("无权保存他人的答卷");
+            }
+            String status = String.valueOf(attempt.get("status"));
+            if ("GRADED".equals(status)) {
+                throw new IllegalArgumentException("答卷已判分，不可修改草稿");
+            }
+            if ("EXPIRED".equals(status)) {
+                throw new IllegalArgumentException("答卷已超时失效");
+            }
+            long now = System.currentTimeMillis();
+            if (now > asLong(attempt.get("deadline_at")) + GRACE_MS) {
+                attempt.put("status", "EXPIRED");
+                store.update(A, String.valueOf(attemptId), attempt);
+                throw new IllegalArgumentException("答题已超时，本次答卷已失效");
+            }
+            attempt.put("answers", JsonCodec.write(draft));
+            long expected = store.versionOf(A, String.valueOf(attemptId));
+            if (!store.casUpdate(A, String.valueOf(attemptId), expected, attempt)) {
+                throw new IllegalStateException("草稿并发更新冲突，请重试");
+            }
+            return Map.of("saved", draft.size(), "attemptId", attemptId, "savedAt", now);
         }
 
         public Map<String, Object> submitExam(JsonCommand cmd, BizContext ctx) {
@@ -539,23 +584,47 @@ public final class QuizApp {
         }
 
         public Map<String, Object> myAttempts(JsonCommand cmd, BizContext ctx) {
+            String status = cmd.string("status");
+            int pageNo = (int) asLong(cmd.body().get("pageNo"));
+            int pageSize = (int) asLong(cmd.body().get("pageSize"));
             List<Map<String, Object>> all;
+            long total;
             BusinessGateway gw = gateway;
             if (gw != null) {
-                // 受治理条件查询：过滤（本人答卷）与排序（开始时间倒序）下推
-                RecordQueryResult result = gw.query("Attempt", RecordQuery.none()
+                // 受治理条件查询：过滤（本人答卷 + 状态）与排序（开始时间倒序）与分页下推
+                RecordQuery query = RecordQuery.none()
                         .withFilter("user_id", ctx.userId())
-                        .withOrder(RecordQuery.Order.desc("started_at")), ctx);
+                        .withOrder(RecordQuery.Order.desc("started_at"));
+                if (status != null && !status.isBlank()) {
+                    query = query.withFilter("status", upper(status));
+                }
+                if (pageNo > 0 && pageSize > 0) {
+                    query = query.page(pageNo, pageSize);
+                }
+                RecordQueryResult result = gw.query("Attempt", query, ctx);
                 all = new ArrayList<>(result.items());
+                total = result.total();
             } else {
-                all = new ArrayList<>(listTenant(A, ctx));
+                all = new ArrayList<>();
+                for (Map<String, Object> r : listTenant(A, ctx)) {
+                    if (!Objects.equals(r.get("user_id"), ctx.userId())) {
+                        continue;
+                    }
+                    if (status != null && !status.isBlank() && !upper(status).equals(r.get("status"))) {
+                        continue;
+                    }
+                    all.add(r);
+                }
                 all.sort(Comparator.comparingLong((Map<String, Object> r) -> asLong(r.get("started_at"))).reversed());
+                total = all.size();
+                if (pageNo > 0 && pageSize > 0) {
+                    int from = Math.min((pageNo - 1) * pageSize, all.size());
+                    int to = Math.min(from + pageSize, all.size());
+                    all = new ArrayList<>(all.subList(from, to));
+                }
             }
             List<Map<String, Object>> out = new ArrayList<>();
             for (Map<String, Object> r : all) {
-                if (!Objects.equals(r.get("user_id"), ctx.userId())) {
-                    continue;
-                }
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("attemptId", asLong(r.get("id")));
                 row.put("examId", asLong(r.get("exam_id")));
@@ -569,7 +638,97 @@ public final class QuizApp {
                 row.put("durationSec", r.get("duration_sec"));
                 out.add(row);
             }
-            return Map.of("attempts", out, "total", out.size());
+            return Map.of("attempts", out, "total", total);
+        }
+
+        /** 错题本：聚合本人已判分答卷中做错的题目（错误次数、最近错误时间、正确答案与解析）。 */
+        public Map<String, Object> wrongBook(JsonCommand cmd, BizContext ctx) {
+            Map<Long, Map<String, Object>> byQuestion = new LinkedHashMap<>();
+            for (Map<String, Object> attempt : listTenant(A, ctx)) {
+                if (!"GRADED".equals(attempt.get("status"))
+                        || !Objects.equals(attempt.get("user_id"), ctx.userId())) {
+                    continue;
+                }
+                long submittedAt = asLong(attempt.get("submitted_at"));
+                for (Map<String, Object> item : parseDetail(attempt.get("detail"))) {
+                    if (Boolean.TRUE.equals(item.get("correct"))) {
+                        continue;
+                    }
+                    long qid = asLong(item.get("questionId"));
+                    Map<String, Object> row = byQuestion.computeIfAbsent(qid, k -> {
+                        Map<String, Object> m = new LinkedHashMap<>();
+                        m.put("questionId", qid);
+                        m.put("stem", item.get("stem"));
+                        m.put("type", item.get("type"));
+                        m.put("options", item.get("options"));
+                        m.put("correctAnswer", item.get("correctAnswer"));
+                        m.put("analysis", item.get("analysis") == null ? "" : item.get("analysis"));
+                        m.put("wrongCount", 0L);
+                        m.put("myAnswers", new ArrayList<String>());
+                        m.put("lastWrongAt", 0L);
+                        Map<String, Object> q = store.findById(Q, String.valueOf(qid)).orElse(Map.of());
+                        m.put("category", q.get("category") == null ? "" : q.get("category"));
+                        return m;
+                    });
+                    row.put("wrongCount", asLong(row.get("wrongCount")) + 1);
+                    @SuppressWarnings("unchecked")
+                    List<String> mine = (List<String>) row.get("myAnswers");
+                    String ya = String.valueOf(item.get("yourAnswer"));
+                    if (!ya.isEmpty() && !mine.contains(ya) && mine.size() < 5) {
+                        mine.add(ya);
+                    }
+                    row.put("lastWrongAt", Math.max(asLong(row.get("lastWrongAt")), submittedAt));
+                }
+            }
+            List<Map<String, Object>> out = new ArrayList<>(byQuestion.values());
+            out.sort((a, b) -> {
+                int byCount = Long.compare(asLong(b.get("wrongCount")), asLong(a.get("wrongCount")));
+                return byCount != 0 ? byCount : Long.compare(asLong(a.get("questionId")), asLong(b.get("questionId")));
+            });
+            return Map.of("questions", out, "total", out.size());
+        }
+
+        /** 成绩排行榜：按试卷统计已判分答卷 Top N（分数降序、用时升序）。 */
+        public Map<String, Object> ranking(JsonCommand cmd, BizContext ctx) {
+            long examId = cmd.requiredLong("examId");
+            int limit = cmd.body().get("limit") == null ? 10 : Math.max(1, Math.min(100, (int) asLong(cmd.body().get("limit"))));
+            Map<String, Object> exam = requireOwned(E, examId, ctx);
+            List<Map<String, Object>> rows = new ArrayList<>();
+            for (Map<String, Object> a : listTenant(A, ctx)) {
+                if (asLong(a.get("exam_id")) != examId || !"GRADED".equals(a.get("status"))) {
+                    continue;
+                }
+                rows.add(a);
+            }
+            rows.sort((a, b) -> {
+                int byScore = Long.compare(asLong(b.get("score")), asLong(a.get("score")));
+                if (byScore != 0) {
+                    return byScore;
+                }
+                int byDuration = Long.compare(asLong(a.get("duration_sec")), asLong(b.get("duration_sec")));
+                if (byDuration != 0) {
+                    return byDuration;
+                }
+                return Long.compare(asLong(a.get("submitted_at")), asLong(b.get("submitted_at")));
+            });
+            List<Map<String, Object>> ranking = new ArrayList<>();
+            int rank = 0;
+            for (Map<String, Object> a : rows) {
+                if (ranking.size() >= limit) {
+                    break;
+                }
+                rank++;
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("rank", rank);
+                row.put("userId", a.get("user_id"));
+                row.put("score", asLong(a.get("score")));
+                row.put("totalScore", asLong(a.get("total_score")));
+                row.put("passed", Boolean.TRUE.equals(a.get("passed")));
+                row.put("durationSec", a.get("duration_sec"));
+                row.put("submittedAt", a.get("submitted_at"));
+                ranking.add(row);
+            }
+            return Map.of("examId", examId, "examTitle", exam.get("title"), "ranking", ranking, "total", rows.size());
         }
 
         public Map<String, Object> examStats(JsonCommand cmd, BizContext ctx) {
@@ -640,6 +799,7 @@ public final class QuizApp {
                 row.put("totalScore", asLong(e.get("total_score")));
                 row.put("passScore", asLong(e.get("pass_score")));
                 row.put("durationMinutes", asLong(e.get("duration_minutes")));
+                row.put("maxAttempts", asLong(e.get("max_attempts")));
                 row.put("status", e.get("status"));
                 row.put("createdAt", asLong(e.get("created_at")));
                 row.put("publishedAt", asLong(e.get("published_at")));
@@ -678,6 +838,8 @@ public final class QuizApp {
             out.put("remainingSeconds", remaining);
             out.put("resumed", resumed);
             out.put("questions", questions);
+            Map<String, String> draft = parseAnswers(attempt.get("answers"));
+            out.put("draftAnswers", draft);
             return out;
         }
 
@@ -930,6 +1092,27 @@ public final class QuizApp {
                 max = Math.max(max, asLong(r.get("id")));
             }
             return max;
+        }
+
+        @SuppressWarnings("unchecked")
+        private static Map<String, String> parseAnswers(Object raw) {
+            Map<String, String> out = new LinkedHashMap<>();
+            if (raw == null || String.valueOf(raw).isBlank()) {
+                return out;
+            }
+            try {
+                Object parsed = JsonCodec.parse(String.valueOf(raw));
+                if (parsed instanceof Map<?, ?> map) {
+                    for (Map.Entry<?, ?> e : map.entrySet()) {
+                        if (e.getValue() != null) {
+                            out.put(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
+                        }
+                    }
+                }
+            } catch (RuntimeException ignored) {
+                // 草稿解析失败按空处理
+            }
+            return out;
         }
 
         private static Map<String, String> extractAnswers(Object raw) {

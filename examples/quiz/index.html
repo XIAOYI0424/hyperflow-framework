@@ -160,6 +160,20 @@
       <strong>题目正确率分析</strong>
       <div id="questionStats" style="margin-top:10px"></div>
     </div>
+    <div class="card">
+      <div class="row between">
+        <strong>成绩排行榜</strong>
+        <div class="row">
+          <select id="rankExam" style="width:220px"></select>
+          <button class="ghost small" onclick="loadRanking()">查看排行</button>
+        </div>
+      </div>
+      <div id="rankingBox" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <strong>我的错题本</strong>
+      <div id="wrongBook" style="margin-top:10px"></div>
+    </div>
   </section>
 </main>
 
@@ -459,6 +473,7 @@ async function openExamCreate() {
     + field('e-category', '分类（可选）', '<input id="e-category" placeholder="如 Java" />')
     + field('e-duration', '时长（分钟）', '<input id="e-duration" type="number" min="1" max="240" value="20" />')
     + field('e-pass', '及格分（留空按 60%）', '<input id="e-pass" type="number" min="1" placeholder="自动" />')
+    + field('e-max-attempts', '最大答题次数（0 不限）', '<input id="e-max-attempts" type="number" min="0" value="0" />')
     + '</div>'
     + field('e-desc', '说明（可选）', '<textarea id="e-desc" rows="2"></textarea>')
     + '<div class="row" style="margin:10px 0"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="e-publish" checked style="width:auto" /> 创建后立即发布</label></div>'
@@ -482,6 +497,7 @@ async function submitExamCreate() {
   const body = {
     title: $('e-title').value.trim(), description: $('e-desc').value.trim(),
     category: $('e-pick-category').value, durationMinutes: Number($('e-duration').value || 20),
+    maxAttempts: Number($('e-max-attempts').value || 0),
     publish: $('e-publish').checked,
   };
   if (body.category && !checked.length) body.category = body.category; else if (checked.length) delete body.category;
@@ -519,6 +535,38 @@ async function startFromExam(examId) {
   } catch (e) { toast(e.message, true); }
 }
 
+let draftTimer = null;
+function scheduleDraftSave() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(async () => {
+    if (!state.attempt) return;
+    try {
+      const answers = collectAnswers();
+      await action('exam.saveDraft', {attemptId: state.attempt.attemptId, answers});
+      const el = $('progressText');
+      if (el) el.textContent = el.textContent.replace(/\(.*草稿已保存\)/g, '') + '（草稿已保存）';
+    } catch (e) { /* 超时或冲突由下次操作提示 */ }
+  }, 800);
+}
+
+function applyDraft(a) {
+  const draft = a.draftAnswers || {};
+  (a.questions || []).forEach(q => {
+    const val = draft[q.id];
+    if (!val) return;
+    const name = 'q_' + q.id;
+    if (q.type === 'MULTIPLE') {
+      String(val).split('').forEach(ch => {
+        const el = document.querySelector('input[name="' + name + '"][value="' + ch + '"]');
+        if (el) el.checked = true;
+      });
+    } else {
+      const el = document.querySelector('input[name="' + name + '"][value="' + val + '"]');
+      if (el) el.checked = true;
+    }
+  });
+}
+
 function showExamRoom(a) {
   $('roomPick').classList.add('hidden');
   $('roomResult').classList.add('hidden');
@@ -532,7 +580,8 @@ function showExamRoom(a) {
     + '<div class="card row between"><span class="muted" id="progressText">已作答 0 / ' + qs.length + '</span>'
     + '<button onclick="submitExam(false)">确认交卷</button></div>';
   startTimer(a.deadlineAt || (Date.now() + (a.remainingSeconds || 0) * 1000));
-  $('examQuestions').addEventListener('change', updateProgress);
+  applyDraft(a);
+  $('examQuestions').addEventListener('change', () => { updateProgress(); scheduleDraftSave(); });
   updateProgress();
 }
 
@@ -647,6 +696,8 @@ async function loadStats() {
   try {
     const staff = isStaff();
     const mine = await action('exam.myAttempts', {});
+    loadWrongBook();
+    loadRankingOptions();
     $('myAttempts').innerHTML = table(['试卷', '状态', '得分', '结果', '用时(秒)', '操作'],
       (mine.attempts || []).map(a => [esc(a.examTitle), esc(a.status), a.score + '/' + a.totalScore,
         a.passed ? '<span class="badge ok">通过</span>' : '<span class="badge bad">未通过</span>',
@@ -673,6 +724,44 @@ async function loadStats() {
     $('questionStats').innerHTML = table(['题目', '分类', '作答次数', '答对次数', '正确率'],
       (qs.questions || []).map(q => ['#' + q.questionId + ' ' + esc(q.stem), esc(q.category), q.answered, q.correct, q.accuracy + '%']));
   } catch (e) { $('statCards').innerHTML = '<div class="card muted">' + esc(e.message) + '</div>'; }
+}
+
+async function loadWrongBook() {
+  try {
+    const wb = await action('exam.wrongBook', {});
+    $('wrongBook').innerHTML = (wb.questions || []).length ? (wb.questions || []).map(q =>
+      '<div class="card q-item" style="box-shadow:none">'
+      + '<div class="stem">#' + q.questionId + ' ' + esc(q.stem)
+      + ' <span class="badge bad">错 ' + q.wrongCount + ' 次</span>'
+      + ' <span class="badge">' + esc(q.category || '') + '</span></div>'
+      + '<div class="muted">你的错误答案：<b>' + esc((q.myAnswers || []).join(' / ') || '-')
+      + '</b> · 正确答案：<b>' + esc(q.correctAnswer) + '</b></div>'
+      + (q.analysis ? '<div class="muted">解析：' + esc(q.analysis) + '</div>' : '')
+      + '</div>').join('') : '<div class="muted">暂无错题，继续保持。</div>';
+  } catch (e) { $('wrongBook').innerHTML = '<div class="muted">' + esc(e.message) + '</div>'; }
+}
+
+async function loadRankingOptions() {
+  try {
+    const res = await action('exam.list', {});
+    const exams = (res.exams || []).filter(e => e.status !== 'DRAFT' || isStaff());
+    const sel = $('rankExam');
+    const prev = sel.value;
+    sel.innerHTML = exams.map(e => '<option value="' + e.id + '">' + esc(e.title) + '</option>').join('');
+    if (prev && exams.some(e => String(e.id) === prev)) sel.value = prev;
+  } catch (e) { /* ignore */ }
+}
+
+async function loadRanking() {
+  const examId = Number($('rankExam').value || 0);
+  if (!examId) { $('rankingBox').innerHTML = '<div class="muted">暂无可排行试卷</div>'; return; }
+  try {
+    const rk = await action('exam.ranking', {examId, limit: 10});
+    $('rankingBox').innerHTML = table(['名次', '用户', '得分', '结果', '用时(秒)'],
+      (rk.ranking || []).map(r => [r.rank, esc(r.userId), r.score + '/' + r.totalScore,
+        r.passed ? '<span class="badge ok">通过</span>' : '<span class="badge bad">未通过</span>',
+        r.durationSec == null ? '-' : r.durationSec]));
+  } catch (e) { $('rankingBox').innerHTML = '<div class="muted">' + esc(e.message) + '</div>'; }
 }
 
 function table(headers, rows) {

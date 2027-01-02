@@ -7,30 +7,140 @@
       "dataPermField": "owner_user_id",
       "cacheTtlSec": 0,
       "fields": [
-        {"name": "id", "type": "LONG", "primaryKey": true},
-        {"name": "tenant_id", "type": "STRING", "required": true},
-        {"name": "owner_user_id", "type": "STRING", "required": true},
-        {"name": "category", "type": "STRING", "required": true, "label": "分类"},
-        {"name": "difficulty", "type": "STRING", "required": true, "label": "难度"},
-        {"name": "type", "type": "STRING", "required": true, "label": "题型"},
-        {"name": "stem", "type": "STRING", "required": true, "label": "题干"},
-        {"name": "option_a", "type": "STRING", "nullable": true, "label": "选项A"},
-        {"name": "option_b", "type": "STRING", "nullable": true, "label": "选项B"},
-        {"name": "option_c", "type": "STRING", "nullable": true, "label": "选项C"},
-        {"name": "option_d", "type": "STRING", "nullable": true, "label": "选项D"},
-        {"name": "answer", "type": "STRING", "required": true, "sensitive": true, "label": "正确答案"},
-        {"name": "analysis", "type": "STRING", "nullable": true, "label": "解析"},
-        {"name": "score", "type": "LONG", "required": true, "label": "分值"},
-        {"name": "status", "type": "STRING", "required": true, "label": "状态"},
-        {"name": "created_at", "type": "LONG", "required": true, "label": "创建时间"}
+        {
+          "name": "id",
+          "type": "LONG",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "type": "STRING",
+          "required": true
+        },
+        {
+          "name": "owner_user_id",
+          "type": "STRING",
+          "required": true
+        },
+        {
+          "name": "category",
+          "type": "STRING",
+          "required": true,
+          "label": "分类"
+        },
+        {
+          "name": "difficulty",
+          "type": "STRING",
+          "required": true,
+          "label": "难度"
+        },
+        {
+          "name": "type",
+          "type": "STRING",
+          "required": true,
+          "label": "题型"
+        },
+        {
+          "name": "stem",
+          "type": "STRING",
+          "required": true,
+          "label": "题干"
+        },
+        {
+          "name": "option_a",
+          "type": "STRING",
+          "nullable": true,
+          "label": "选项A"
+        },
+        {
+          "name": "option_b",
+          "type": "STRING",
+          "nullable": true,
+          "label": "选项B"
+        },
+        {
+          "name": "option_c",
+          "type": "STRING",
+          "nullable": true,
+          "label": "选项C"
+        },
+        {
+          "name": "option_d",
+          "type": "STRING",
+          "nullable": true,
+          "label": "选项D"
+        },
+        {
+          "name": "answer",
+          "type": "STRING",
+          "required": true,
+          "sensitive": true,
+          "label": "正确答案"
+        },
+        {
+          "name": "analysis",
+          "type": "STRING",
+          "nullable": true,
+          "label": "解析"
+        },
+        {
+          "name": "score",
+          "type": "LONG",
+          "required": true,
+          "label": "分值"
+        },
+        {
+          "name": "status",
+          "type": "STRING",
+          "required": true,
+          "label": "状态"
+        },
+        {
+          "name": "created_at",
+          "type": "LONG",
+          "required": true,
+          "label": "创建时间"
+        }
       ],
       "rules": [
-        {"field": "difficulty", "enum": ["EASY", "MEDIUM", "HARD"]},
-        {"field": "type", "enum": ["SINGLE", "MULTIPLE", "JUDGE"]},
-        {"field": "status", "enum": ["ACTIVE", "DISABLED"]},
-        {"field": "score", "min": 1, "max": 100},
-        {"field": "stem", "minLength": 2, "maxLength": 1000},
-        {"field": "category", "minLength": 1, "maxLength": 40}
+        {
+          "field": "difficulty",
+          "enum": [
+            "EASY",
+            "MEDIUM",
+            "HARD"
+          ]
+        },
+        {
+          "field": "type",
+          "enum": [
+            "SINGLE",
+            "MULTIPLE",
+            "JUDGE"
+          ]
+        },
+        {
+          "field": "status",
+          "enum": [
+            "ACTIVE",
+            "DISABLED"
+          ]
+        },
+        {
+          "field": "score",
+          "min": 1,
+          "max": 100
+        },
+        {
+          "field": "stem",
+          "minLength": 2,
+          "maxLength": 1000
+        },
+        {
+          "field": "category",
+          "minLength": 1,
+          "maxLength": 40
+        }
       ]
     },
     {
@@ -40,29 +150,125 @@
       "dataPermField": "owner_user_id",
       "cacheTtlSec": 0,
       "fields": [
-        {"name": "id", "type": "LONG", "primaryKey": true},
-        {"name": "tenant_id", "type": "STRING", "required": true},
-        {"name": "owner_user_id", "type": "STRING", "required": true},
-        {"name": "title", "type": "STRING", "required": true, "label": "试卷名称"},
-        {"name": "description", "type": "STRING", "nullable": true, "label": "说明"},
-        {"name": "category", "type": "STRING", "nullable": true, "label": "分类"},
-        {"name": "question_ids", "type": "STRING", "required": true, "label": "题目ID列表"},
-        {"name": "question_count", "type": "LONG", "required": true, "label": "题目数量"},
-        {"name": "total_score", "type": "LONG", "required": true, "label": "总分"},
-        {"name": "pass_score", "type": "LONG", "required": true, "label": "及格分"},
-        {"name": "duration_minutes", "type": "LONG", "required": true, "label": "时长(分钟)"},
-        {"name": "status", "type": "STRING", "required": true, "label": "状态"},
-        {"name": "created_at", "type": "LONG", "required": true, "label": "创建时间"},
-        {"name": "published_at", "type": "LONG", "nullable": true, "label": "发布时间"}
+        {
+          "name": "id",
+          "type": "LONG",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "type": "STRING",
+          "required": true
+        },
+        {
+          "name": "owner_user_id",
+          "type": "STRING",
+          "required": true
+        },
+        {
+          "name": "title",
+          "type": "STRING",
+          "required": true,
+          "label": "试卷名称"
+        },
+        {
+          "name": "description",
+          "type": "STRING",
+          "nullable": true,
+          "label": "说明"
+        },
+        {
+          "name": "category",
+          "type": "STRING",
+          "nullable": true,
+          "label": "分类"
+        },
+        {
+          "name": "question_ids",
+          "type": "STRING",
+          "required": true,
+          "label": "题目ID列表"
+        },
+        {
+          "name": "question_count",
+          "type": "LONG",
+          "required": true,
+          "label": "题目数量"
+        },
+        {
+          "name": "total_score",
+          "type": "LONG",
+          "required": true,
+          "label": "总分"
+        },
+        {
+          "name": "pass_score",
+          "type": "LONG",
+          "required": true,
+          "label": "及格分"
+        },
+        {
+          "name": "duration_minutes",
+          "type": "LONG",
+          "required": true,
+          "label": "时长(分钟)"
+        },
+        {
+          "name": "status",
+          "type": "STRING",
+          "required": true,
+          "label": "状态"
+        },
+        {
+          "name": "created_at",
+          "type": "LONG",
+          "required": true,
+          "label": "创建时间"
+        },
+        {
+          "name": "published_at",
+          "type": "LONG",
+          "nullable": true,
+          "label": "发布时间"
+        },
+        {
+          "name": "max_attempts",
+          "type": "LONG",
+          "nullable": true,
+          "label": "最大答题次数(0不限)"
+        }
       ],
       "rules": [
-        {"field": "title", "minLength": 2, "maxLength": 100},
-        {"field": "status", "enum": ["DRAFT", "PUBLISHED", "CLOSED"]},
-        {"field": "duration_minutes", "min": 1, "max": 240},
-        {"field": "question_count", "min": 1, "max": 100}
+        {
+          "field": "title",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        {
+          "field": "status",
+          "enum": [
+            "DRAFT",
+            "PUBLISHED",
+            "CLOSED"
+          ]
+        },
+        {
+          "field": "duration_minutes",
+          "min": 1,
+          "max": 240
+        },
+        {
+          "field": "question_count",
+          "min": 1,
+          "max": 100
+        }
       ],
       "relations": [
-        {"name": "attempts", "childModel": "Attempt", "childForeignKey": "exam_id"}
+        {
+          "name": "attempts",
+          "childModel": "Attempt",
+          "childForeignKey": "exam_id"
+        }
       ]
     },
     {
@@ -72,30 +278,138 @@
       "dataPermField": "user_id",
       "cacheTtlSec": 0,
       "fields": [
-        {"name": "id", "type": "LONG", "primaryKey": true},
-        {"name": "tenant_id", "type": "STRING", "required": true},
-        {"name": "user_id", "type": "STRING", "required": true, "label": "答题人"},
-        {"name": "exam_id", "type": "LONG", "required": true, "indexed": true, "label": "试卷ID"},
-        {"name": "exam_title", "type": "STRING", "required": true, "label": "试卷名称"},
-        {"name": "question_ids", "type": "STRING", "required": true, "label": "题目ID列表"},
-        {"name": "question_count", "type": "LONG", "required": true, "label": "题目数量"},
-        {"name": "total_score", "type": "LONG", "required": true, "label": "总分"},
-        {"name": "pass_score", "type": "LONG", "required": true, "label": "及格分"},
-        {"name": "answers", "type": "STRING", "nullable": true, "label": "作答内容"},
-        {"name": "score", "type": "LONG", "nullable": true, "label": "得分"},
-        {"name": "passed", "type": "BOOLEAN", "nullable": true, "label": "是否及格"},
-        {"name": "correct_count", "type": "LONG", "nullable": true, "label": "答对题数"},
-        {"name": "status", "type": "STRING", "required": true, "label": "状态"},
-        {"name": "started_at", "type": "LONG", "required": true, "label": "开始时间"},
-        {"name": "deadline_at", "type": "LONG", "required": true, "label": "截止时间"},
-        {"name": "submitted_at", "type": "LONG", "nullable": true, "label": "提交时间"},
-        {"name": "duration_sec", "type": "LONG", "nullable": true, "label": "用时(秒)"},
-        {"name": "detail", "type": "STRING", "nullable": true, "sensitive": true, "label": "判分明细"}
+        {
+          "name": "id",
+          "type": "LONG",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "type": "STRING",
+          "required": true
+        },
+        {
+          "name": "user_id",
+          "type": "STRING",
+          "required": true,
+          "label": "答题人"
+        },
+        {
+          "name": "exam_id",
+          "type": "LONG",
+          "required": true,
+          "indexed": true,
+          "label": "试卷ID"
+        },
+        {
+          "name": "exam_title",
+          "type": "STRING",
+          "required": true,
+          "label": "试卷名称"
+        },
+        {
+          "name": "question_ids",
+          "type": "STRING",
+          "required": true,
+          "label": "题目ID列表"
+        },
+        {
+          "name": "question_count",
+          "type": "LONG",
+          "required": true,
+          "label": "题目数量"
+        },
+        {
+          "name": "total_score",
+          "type": "LONG",
+          "required": true,
+          "label": "总分"
+        },
+        {
+          "name": "pass_score",
+          "type": "LONG",
+          "required": true,
+          "label": "及格分"
+        },
+        {
+          "name": "answers",
+          "type": "STRING",
+          "nullable": true,
+          "label": "作答内容"
+        },
+        {
+          "name": "score",
+          "type": "LONG",
+          "nullable": true,
+          "label": "得分"
+        },
+        {
+          "name": "passed",
+          "type": "BOOLEAN",
+          "nullable": true,
+          "label": "是否及格"
+        },
+        {
+          "name": "correct_count",
+          "type": "LONG",
+          "nullable": true,
+          "label": "答对题数"
+        },
+        {
+          "name": "status",
+          "type": "STRING",
+          "required": true,
+          "label": "状态"
+        },
+        {
+          "name": "started_at",
+          "type": "LONG",
+          "required": true,
+          "label": "开始时间"
+        },
+        {
+          "name": "deadline_at",
+          "type": "LONG",
+          "required": true,
+          "label": "截止时间"
+        },
+        {
+          "name": "submitted_at",
+          "type": "LONG",
+          "nullable": true,
+          "label": "提交时间"
+        },
+        {
+          "name": "duration_sec",
+          "type": "LONG",
+          "nullable": true,
+          "label": "用时(秒)"
+        },
+        {
+          "name": "detail",
+          "type": "STRING",
+          "nullable": true,
+          "sensitive": true,
+          "label": "判分明细"
+        }
       ],
       "rules": [
-        {"field": "status", "enum": ["IN_PROGRESS", "GRADED", "EXPIRED"]},
-        {"field": "score", "min": 0},
-        {"field": "correct_count", "min": 0}
+        {
+          "field": "status",
+          "enum": [
+            "IN_PROGRESS",
+            "GRADED",
+            "EXPIRED"
+          ]
+        },
+        {
+          "field": "score",
+          "min": 0
+        },
+        {
+          "field": "correct_count",
+          "min": 0
+        }
       ]
     }
   ]
