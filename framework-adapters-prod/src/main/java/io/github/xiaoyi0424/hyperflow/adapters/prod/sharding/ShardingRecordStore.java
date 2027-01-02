@@ -55,6 +55,33 @@ public final class ShardingRecordStore implements RecordStorePort {
         return List.copyOf(merged);
     }
 
+    /**
+     * 查询下推（阶段 AQ）：广播到全部分片（各分片已按 RecordQuery 语义过滤+排序），
+     * 合并后按同一语义全局重排。候选集仍为"已过滤已排序、未分页"，
+     * 分页由引擎在权限复核后执行（治理不搬家）。
+     * 任一分片不支持 find 时回退 findAll 广播 + 内存过滤（与引擎回退语义一致）。
+     */
+    @Override
+    public List<Map<String, Object>> find(String model, io.github.xiaoyi0424.hyperflow.spi.data.RecordQuery query) {
+        Objects.requireNonNull(query, "query");
+        List<Map<String, Object>> merged = new ArrayList<>();
+        for (RecordStorePort shard : shards) {
+            try {
+                merged.addAll(shard.find(model, query));
+            } catch (UnsupportedOperationException fallback) {
+                for (Map<String, Object> rec : shard.findAll(model)) {
+                    if (query.matches(rec)) {
+                        merged.add(rec);
+                    }
+                }
+            }
+        }
+        if (!query.orders().isEmpty()) {
+            merged.sort(query.sortComparator());
+        }
+        return List.copyOf(merged);
+    }
+
     @Override
     public void update(String model, String id, Map<String, Object> record) {
         route(id).update(model, id, record);

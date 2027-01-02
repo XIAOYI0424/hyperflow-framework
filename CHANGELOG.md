@@ -398,3 +398,9 @@
 - **阶段 AO**：`TypedJdbcRecordStore.find` 将等值过滤 + ORDER BY 下推为类型化列真实 SQL（数值/时间列真实序，过滤值按列类型归一化，未声明字段 fail-closed）；新增 `hf_record_version` 版本表与 `versionOf`/`casUpdate`（单连接事务 CAS，跨副本乐观锁，语义与 FileRecordStore 对齐）。分页保持权限过滤后执行（治理不搬家）。
 - **阶段 AP**：新增 `scripts/ClusterReplicaDrill.java` 单机多副本集群形态验收——共享 HSQLDB 文件库双副本：读写可见、跨副本 CAS、并发写 101 条、ORDER BY 数值序下推、副本故障存活，**8/8 通过**。
 - 测试：默认 255 项不变；生产 Profile 278→**279 项**（新增 `TypedJdbcQueryPushdownTest`）。详见 [`逻辑文档/20270101_第五轮评估_ORDER下推与多副本形态.md`](逻辑文档/20270101_第五轮评估_ORDER下推与多副本形态.md)。
+
+## 补齐阶段 AQ~AR（2027-01-02 · 多模型类型化存储接入与存储监控服务）
+
+- **阶段 AQ**：新增 `TypedJdbcCatalogStore` 多模型类型化列存储注册中心（register 链式注册，表名/模型名双路由，未知模型 fail-closed）；`ShardingRecordStore`/`ReadWriteSplittingStore` 新增 `find` 下推路由（广播合并全局重排 / 读节点路由，含回退语义）；`ProdHyperFlowServer` 分片节点升级接入位。
+- **阶段 AR**：新增 `InstrumentedRecordStore` 存储监控装饰器（模型×操作 count/failures/avgMs）与 `renderPrometheus` 渲染；`/metrics` 在黄金四指标后附加存储指标段；`HyperFlowServer`/`HyperFlowApplication`/`ProdHyperFlowServer` 自动接线。
+- 测试：默认 255→**258 项**，Profile 279→**284 项**；详见 [`逻辑文档/20270102_补齐阶段AQ至AR_多模型类型化存储与监控服务.md`](逻辑文档/20270102_补齐阶段AQ至AR_多模型类型化存储与监控服务.md)。

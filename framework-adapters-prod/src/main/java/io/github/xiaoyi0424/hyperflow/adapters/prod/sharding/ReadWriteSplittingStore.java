@@ -58,6 +58,27 @@ public final class ReadWriteSplittingStore implements RecordStorePort {
         return nextRead().findAll(model);
     }
 
+    /** 查询下推（阶段 AQ）：过滤+排序路由到当前读节点（主或从）；不支持时回退 findAll+内存过滤。 */
+    @Override
+    public List<Map<String, Object>> find(String model, io.github.xiaoyi0424.hyperflow.spi.data.RecordQuery query) {
+        Objects.requireNonNull(query, "query");
+        RecordStorePort node = nextRead();
+        try {
+            return node.find(model, query);
+        } catch (UnsupportedOperationException fallback) {
+            List<Map<String, Object>> out = new java.util.ArrayList<>();
+            for (Map<String, Object> rec : node.findAll(model)) {
+                if (query.matches(rec)) {
+                    out.add(rec);
+                }
+            }
+            if (!query.orders().isEmpty()) {
+                out.sort(query.sortComparator());
+            }
+            return List.copyOf(out);
+        }
+    }
+
     @Override
     public void update(String model, String id, Map<String, Object> record) {
         primary.update(model, id, record);

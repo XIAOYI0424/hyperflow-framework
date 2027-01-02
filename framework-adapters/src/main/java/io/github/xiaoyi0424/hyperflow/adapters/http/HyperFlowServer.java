@@ -145,7 +145,11 @@ public final class HyperFlowServer {
         ExecutionPlan plan = new ModelCompiler().compile(orderModel());
         DataMaskingPolicy masker = new DataMaskingPolicy(
                 Map.of("internal_note", DataMaskingPolicy.DataLevel.SECRET));
-        CrudEngine engine = new CrudEngine(store, new AttributePermissionProvider(), masker);
+        // 存储监控（阶段 AR）：统一包装为 InstrumentedRecordStore，/metrics 附带存储指标段
+        io.github.xiaoyi0424.hyperflow.adapters.store.InstrumentedRecordStore effectiveStore =
+                store instanceof io.github.xiaoyi0424.hyperflow.adapters.store.InstrumentedRecordStore is
+                        ? is : new io.github.xiaoyi0424.hyperflow.adapters.store.InstrumentedRecordStore(store);
+        CrudEngine engine = new CrudEngine(effectiveStore, new AttributePermissionProvider(), masker);
         TraceRecorder tracer = new TraceRecorder();
         MetricsRegistry metrics = new MetricsRegistry();
         CollectingAuditSink auditSink = new CollectingAuditSink();
@@ -218,6 +222,7 @@ public final class HyperFlowServer {
                         io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.users(users, users));
             }
         }
+        adapter.withStoreMetrics(effectiveStore);
         adapter.withEndpoint("/compliance", exchange -> {
             Map<String, Object> snapshot = metrics.snapshot();
             long traffic = ((Number) snapshot.getOrDefault("traffic", 0L)).longValue();

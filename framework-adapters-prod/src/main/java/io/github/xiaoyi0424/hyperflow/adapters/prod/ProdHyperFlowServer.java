@@ -104,7 +104,8 @@ public final class ProdHyperFlowServer {
                 shards.add(primary);
             }
         }
-        RecordStorePort recordStore = new ShardingRecordStore(shards);
+        RecordStorePort recordStore = new io.github.xiaoyi0424.hyperflow.adapters.store.InstrumentedRecordStore(
+                new ShardingRecordStore(shards));
 
         // 2. Redis RESP 缓存
         RedisCachePort cache = new RedisCachePort(

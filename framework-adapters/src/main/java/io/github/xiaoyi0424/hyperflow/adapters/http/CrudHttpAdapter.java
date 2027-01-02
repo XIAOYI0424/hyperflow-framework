@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -47,6 +48,7 @@ public final class CrudHttpAdapter {
     private UsageMeter usageMeter;
     private io.github.xiaoyi0424.hyperflow.spi.auth.TokenVerifier tokenVerifier;
     private io.github.xiaoyi0424.hyperflow.adapters.shutdown.GracefulShutdown shutdown;
+    private io.github.xiaoyi0424.hyperflow.adapters.store.InstrumentedRecordStore storeMetrics;
     private java.util.function.BooleanSupplier readyProbe;
     private String corsOrigin;
     private final Map<String, HttpHandler> extraEndpoints = new java.util.LinkedHashMap<>();
@@ -123,6 +125,13 @@ public final class CrudHttpAdapter {
     /** 启用跨域（如 "*" 或指定 Origin）：用于测试页异地托管/本地打开时跨源访问全部端点。 */
     public CrudHttpAdapter withCors(String allowedOrigin) {
         this.corsOrigin = allowedOrigin;
+        return this;
+    }
+
+    /** 挂载存储监控（阶段 AR）：/metrics 端点在黄金四指标后附加「模型×操作」存储指标段。 */
+    public CrudHttpAdapter withStoreMetrics(
+            io.github.xiaoyi0424.hyperflow.adapters.store.InstrumentedRecordStore instrumented) {
+        this.storeMetrics = Objects.requireNonNull(instrumented, "instrumented");
         return this;
     }
 
@@ -255,6 +264,9 @@ public final class CrudHttpAdapter {
         String text = metrics == null
                 ? "# hyperflow metrics not configured\n"
                 : new PrometheusTextExporter().render(metrics.snapshot(), "hyperflow");
+        if (storeMetrics != null) {
+            text = text + storeMetrics.renderPrometheus("hyperflow");
+        }
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().add("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
         exchange.sendResponseHeaders(200, bytes.length == 0 ? -1 : bytes.length);

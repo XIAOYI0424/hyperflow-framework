@@ -264,6 +264,11 @@ public final class HyperFlowApplication {
             if (actualStore == null) {
                 actualStore = fileStoreDir != null ? new FileRecordStore(fileStoreDir) : new InMemoryRecordStore();
             }
+            // 存储监控（阶段 AR）：统一包装，/metrics 附带存储指标段
+            io.github.xiaoyi0424.hyperflow.adapters.store.InstrumentedRecordStore instrumentedStore =
+                    actualStore instanceof io.github.xiaoyi0424.hyperflow.adapters.store.InstrumentedRecordStore is
+                            ? is : new io.github.xiaoyi0424.hyperflow.adapters.store.InstrumentedRecordStore(actualStore);
+            actualStore = instrumentedStore;
             MetricsRegistry metrics = new MetricsRegistry();
             TraceRecorder tracer = new TraceRecorder();
             List<StabilityStage> stages = customStages != null
@@ -292,6 +297,7 @@ public final class HyperFlowApplication {
                             io.github.xiaoyi0424.hyperflow.adapters.auth.AuthEndpoints.users(users, users));
                 }
             }
+            adapter.withStoreMetrics(instrumentedStore);
             if (corsOrigin != null && !corsOrigin.isBlank()) {
                 adapter.withCors(corsOrigin);
             }
